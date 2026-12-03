@@ -575,6 +575,13 @@ def start_root(log=_noop) -> bool:
                 full_init=full)
             acks = ", ".join("ack=%02x" % ack for ack, _ in out) or "no reply"
             log("RCE reply (%s init): %s" % (label, acks))
+            # Diagnostics: bytes written by the bulk endpoint, frame count and
+            # the start of each reply body (what the goggles actually said).
+            log("RCE diag (%s init): write_rc=%s frames=%d"
+                % (label, rc, len(out)))
+            for ack, body in out:
+                log("RCE diag (%s init): ack=%02x body=%s"
+                    % (label, ack, body[:24].hex() or "(empty)"))
         except Exception as exc:  # noqa: BLE001
             log("RCE send failed (%s init): %s" % (label, exc))
 
