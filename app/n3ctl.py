@@ -86,11 +86,16 @@ _ADDED_IP = None
 
 
 def _ps(cmd: str, timeout: float = 8.0):
+    # Read raw bytes and decode leniently: PowerShell writes the OEM code page,
+    # and device names such as "USB Yığın ..." are not valid in the locale
+    # codec, which used to raise and silently turn into an empty result.
     try:
         r = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd],
-            capture_output=True, text=True, timeout=timeout)
-        return (r.stdout or "").strip(), (r.stderr or "").strip()
+            capture_output=True, timeout=timeout)
+        out = (r.stdout or b"").decode("utf-8", "replace").strip()
+        err = (r.stderr or b"").decode("utf-8", "replace").strip()
+        return out, err
     except Exception as exc:  # noqa: BLE001
         return "", str(exc)
 
@@ -254,7 +259,7 @@ def _n3_usb_devices():
     out, _err = _ps(
         "Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | "
         "Where-Object { $_.InstanceId -like 'USB\\VID_2CA3*' } | ForEach-Object { "
-        "$_.Class + '|' + $_.FriendlyName + '|' + $_.InstanceId }", 10)
+        "$_.Class + '|' + $_.FriendlyName + '|' + $_.InstanceId }", 25)
     devs = []
     for line in out.splitlines():
         cls, _sep, rest = line.strip().partition("|")
@@ -545,7 +550,9 @@ def start_root(log=_noop) -> bool:
         log("Root shell is already running on %s:%d." % (HOST, PORT))
         return True
     if not _EXPLICIT_HOST:
-        if not _n3_usb_devices():
+        # The PnP list can come back empty (timeout / parse) while the goggles
+        # RNDIS adapter, found by a simpler query, is clearly present.
+        if not _n3_usb_devices() and not goggles_adapter():
             log("No DJI N3 on USB (VID 2CA3). Connect it directly with a "
                 "data-capable cable and power it on.")
             return False
