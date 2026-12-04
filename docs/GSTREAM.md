@@ -96,6 +96,24 @@ passive tap. The full tap-point audit, the options (air-unit recording,
 external USB 3 analyzer) and their risk are in
 [`RAW-VIDEO-TAP.md`](RAW-VIDEO-TAP.md).
 
+## Internal recorder / encoder conflict
+
+The goggles' recorder/background record runs the LCDC writeback into the
+**vc8000e** continuously (media-server `Graph1`), even when no clip is being
+saved. That encoder is not exposed as a live MDC channel:
+
+- `zv900_app_liveview_chn` reads back as YUV/empty (0 frames), not H.264;
+- the app-liveview pipe is capped at **10 Mbps**;
+- the recorder profiles are 30/40 Mbps (observed files ~17 Mbps), not 60.
+
+A second vc8000e instance alongside Graph1 crashes the UI in
+`VC8000EVideoEnc::processBuffer+2844`. Goggles Stream therefore preflights the
+recorder: if Graph1 is producing frames, Start refuses with a clear "turn off
+recording/instant replay" message instead of taking the headset down. To use
+the 60 Mbps second encoder, stop the goggles' internal recording/instant
+replay (or reboot with it disabled); otherwise use the OSD stream or the
+passive C5 USB tap.
+
 ## Measured
 
 Live O4 feed, 3 s module pull:
@@ -182,6 +200,7 @@ LCDC writeback -> OMX.dji.video_reader.mdc -> vc8000e (bitRate 10000000)
 | Symptom | Cause / fix |
 |---|---|
 | “No listener on 5573” | The mod is not in the UI or the graph failed. Press Start again (it restarts the UI), or check `grep n3encstream /proc/$(pidof dji_glasses_patched)/maps`. |
+| “internal recorder/encoder is running” | The goggles' always-on recorder/background encoder owns the vc8000e. Turn off recording/instant replay in the goggles, then Start. The second 60 Mbps encoder cannot coexist with it. |
 | “ffmpeg was not found” | Install ffmpeg or set `FFMPEG`. |
 | Black video | The stream starts on an IDR. With no live feed the LCDC channel is black by design. |
 | Video freezes, stats stop | The USB link dropped; press Stop then Start. Props are reset on stop. |

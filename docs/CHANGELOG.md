@@ -1,9 +1,16 @@
 # Changelog
 
-## Unreleased — research + first-run/root fixes (2026-12-04)
+## 1.7.0 — research + first-run/root fixes (2026-12-04)
 
-Documentation, SDK, an opt-in debug hook, and app reliability fixes; no release.
+First release with the first-run/root reliability and Goggles Stream safety fixes.
 
+- **Goggles Stream reliability:** clear a stale
+  `/data/local/tmp/encstream_lock` on Start/Stop (a crashed UI used to make
+  every later Start exit as “duplicate instance”), and preflight-check the
+  goggles' always-on **Graph1 recorder/encoder**. If it owns the vc8000e, Start
+  now reports a clear “turn off recording/instant replay” error instead of
+  starting a second encoder and crashing the UI in
+  `VC8000EVideoEnc::processBuffer`.
 - **First-run environment check:** Connection shows firmware
   (`dji.prop.external_version`), Administrator state and running DJI Assistant 2
   processes; a first-run popup warns when the build is not 0900, the app is not

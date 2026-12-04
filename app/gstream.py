@@ -329,6 +329,26 @@ class GogglesStream:
             self.dropped = int(vals.get("dropped", self.dropped))
 
     # ------------------------------------------------------------------ start
+    def _vendor_encoder_busy(self) -> bool:
+        """True when the goggles' Graph1 recorder/encoder is producing frames.
+
+        A single log line can be stale, so compare the encoder's input count
+        across two reads. The tag logs once per second while active.
+        """
+        def count() -> int:
+            out = self._sh(
+                "logcat -d -s OMXVC8000Enc 2>/dev/null | "
+                "grep 'Graph1.*input count' | tail -1", 10)
+            m = re.search(r"input count\s+(\d+)", out or "")
+            return int(m.group(1)) if m else -1
+
+        a = count()
+        if a < 0:
+            return False
+        time.sleep(1.2)
+        b = count()
+        return b > a
+
     def start(self) -> dict:
         with self.lock:
             if self.state in ("starting", "live"):
@@ -352,6 +372,17 @@ class GogglesStream:
             if not self.n3.is_root() and not self.n3.start_root(log=lambda _m: None):
                 raise RuntimeError("Start the root shell first (Connection page).")
 
+            # The goggles' always-on recorder/background encoder (Graph1) owns
+            # the vc8000e. Starting a second encoder alongside it crashes the
+            # UI in VC8000EVideoEnc::processBuffer. Detect it and refuse rather
+            # than taking the headset down.
+            if self._vendor_encoder_busy():
+                raise RuntimeError(
+                    "The goggles' internal recorder/encoder is running "
+                    "(Graph1 vc8000e). Turn off recording/instant replay in "
+                    "the goggles, then Start again. The second 60 Mbps encoder "
+                    "cannot run at the same time as the internal recorder.")
+
             err = self._deploy()
             if err:
                 raise RuntimeError(err)
@@ -360,6 +391,9 @@ class GogglesStream:
                 raise RuntimeError(err)
 
             self._sh("rm -f %s" % MARKER, 10)
+            # A crashed UI can leave the instance lock behind, which makes the
+            # next Start exit as a duplicate. Clear it before restarting.
+            self._sh("rm -f /data/local/tmp/encstream_lock", 10)
             # The mod supports an optional channel override for experiments;
             # always clear it so a stale file cannot point the stream at a
             # dead channel (e.g. the legacy pigeon channel).
@@ -420,7 +454,8 @@ class GogglesStream:
     def _cleanup(self) -> None:
         self._stop.set()
         try:
-            self._sh("rm -f %s" % MARKER, 10)
+            self._sh("rm -f %s /data/local/tmp/encstream_lock "
+                     "/data/local/tmp/encstream_chan" % MARKER, 10)
             self._sh("setprop test.applv.func.on 0; setprop test.applv.enable 0", 10)
         except Exception:  # noqa: BLE001
             pass

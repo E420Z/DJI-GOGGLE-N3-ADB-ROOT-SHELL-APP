@@ -40,6 +40,7 @@ Start with `APP.md` for usage and `ROOT-EXPLOIT.md` for the transport.
 | [RELEASE-v1.5.0.md](RELEASE-v1.5.0.md) | **v1.5.0 release notes: 60 Mbps goggles → PC tunnel (57.9 Mbps measured).** |
 | [RELEASE-v1.5.1.md](RELEASE-v1.5.1.md) | **v1.5.1 release notes: page copy fix (CFR 60 NVENC normalization).** |
 | [RELEASE-v1.6.0.md](RELEASE-v1.6.0.md) | **v1.6.0 release notes: original-quality recording, bitrate selector, OSD note.** |
+| [RELEASE-v1.7.0.md](RELEASE-v1.7.0.md) | **v1.7.0 release notes: first-run firmware/admin/Assistant checks, robust root start, Goggles Stream stale-lock + recorder preflight.** |
 | [`../perma-root-exp/README.md`](../perma-root-exp/README.md) | **Perma-root/ADB experiment: `sys_perf` boot hook, root adbd, kill switch, recovery.** |
 | [`../perma-root-exp/STATIC-ANALYSIS.md`](../perma-root-exp/STATIC-ANALYSIS.md) | **Static boot/SELinux/AVB analysis for the perma-root path.** |
 | [`../perma-root-exp/BOOT-ADB.md`](../perma-root-exp/BOOT-ADB.md) | **Boot ADB gate, runtime proof, perma hook, expected output.** |
