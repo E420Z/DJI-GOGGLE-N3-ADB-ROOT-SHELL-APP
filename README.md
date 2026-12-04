@@ -138,22 +138,6 @@ Device-wide root covers non-verity paths; `/system` stays read-only. See
 </tr>
 </table>
 
-### Legacy fallback
-
-<p align="center">
-  <img src="docs/screenshots/app_ui.png" width="520" alt="Classic Tk fallback launcher"><br>
-  <sub><b>Classic Tk</b> — automatic fallback if pywebview or the web files are missing</sub>
-</p>
-
-### Hardware
-
-<p align="center">
-  <img src="docs/goggles.png" width="520" alt="DJI Goggles N3">
-</p>
-
-More captures and reproduction notes:
-[`docs/screenshots/README.md`](docs/screenshots/README.md).
-
 ---
 
 ## Requirements
