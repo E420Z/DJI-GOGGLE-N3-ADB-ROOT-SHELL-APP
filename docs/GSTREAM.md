@@ -64,6 +64,31 @@ OMX.dji.video_encoder.avc.vc8000e  (second instance,          ffmpeg -c copy
 The status file `/data/local/tmp/encstream.stat` reports what the mod did:
 `client`, `frames`, `bytes`, `dropped`, `sent`.
 
+## Recording and bitrate
+
+- **Record original** saves the raw device Annex-B (no PC re-encode) to
+  `%USERPROFILE%\Videos\N3\goggles-<timestamp>.h264`, then remuxes it to a
+  `.mp4` with ffmpeg (`-c copy`). The remux is written through TEMP because
+  Windows Controlled Folder Access blocks ffmpeg from writing directly into
+  `Videos`.
+- **Bitrate** selects the goggles encoder target: 20/30/40/60 Mbps (default
+  40). The value is written to `/data/local/tmp/encstream_bitrate` and applied
+  on the next Start. It is a VBR target; high-detail motion can overshoot it.
+- If the O4 overheats, the camera link (and the stream) can freeze; the goggles
+  screen freezes too because the display pipe is upstream of the encoder.
+
+## OSD limitation
+
+The stream is the **LCDC writeback** (`zv900_liveview_lcdc_chn`), which is the
+composited screen, so the goggles OSD is included. The camera itself is VOP
+**plane 4 (1440×1080 YUV)**; the OSD/UI is on **gfx0/gfx1**, blended by the VOP
+before the writeback. There is no exposed writeback layer mask (only panel
+`bld*_uplayer_sel`), the `video_reader.lcdc` component returns the composited
+ARGB, `zv900_liveview_pigeon_chn` is the USB/secondary liveview (0 frames over
+RF), and the UVC sink is a vendor bulk protocol with no UVC gadget configured.
+Removing the OSD while keeping it on the goggles would need a VOP writeback
+plane mask or a decoder-output tap, neither exposed by this firmware.
+
 ## Measured
 
 Live O4 feed, 3 s module pull:

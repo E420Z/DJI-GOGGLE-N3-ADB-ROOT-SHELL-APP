@@ -107,6 +107,7 @@
     if (S.els && S.els.page && S.els.page.isConnected) return S.els;
     var ids = ["page-gstream", "gsHero", "gsPill", "gsPillText", "gsHeroMeta", "gsRefresh", "gsFsBtn", "gsFsLabel",
       "gsStart", "gsStop", "gsStage", "gsVideo", "gsOverlay", "gsOverlayIcon", "gsOverlayTitle", "gsOverlayText",
+      "gsBitrate", "gsRec",
       "gsPlay", "gsChipLive", "gsChipLiveText", "gsChipRes", "gsChipFps", "gsChipTc", "gsChipRate", "gsChipMock",
       "gsStageFs", "gsStatus", "gsStatusIcon", "gsUrl", "gsNote", "gsNoteTitle", "gsNoteText", "gsFps", "gsRate",
       "gsSpark", "gsRes", "gsFrames", "gsDropped", "gsLatency", "gsBytes", "gsFfmpeg", "gsPlayer", "gsMod", "gsFills",
@@ -129,6 +130,9 @@
       stats: r.stats && typeof r.stats === "object" ? r.stats : {},
       device: r.device && typeof r.device === "object" ? r.device : {},
       ffmpeg: r.ffmpeg && typeof r.ffmpeg === "object" ? r.ffmpeg : {},
+      recording: r.recording === true,
+      record_path: typeof r.record_path === "string" ? r.record_path : "",
+      bitrate_mbps: Number(r.bitrate_mbps) || 0,
     };
   }
 
@@ -142,6 +146,15 @@
     var st = info.stats, dv = info.device, ff = info.ffmpeg;
     var state = info.state;
     var live = state === "live";
+    if (e.gsRec) {
+      var recLabel = e.gsRec.querySelector("span");
+      if (recLabel) recLabel.textContent = info.recording ? "Stop recording" : "Record original";
+      e.gsRec.classList.toggle("is-recording", info.recording);
+    }
+    if (e.gsBitrate && info.bitrate_mbps &&
+        document.activeElement !== e.gsBitrate) {
+      e.gsBitrate.value = String(info.bitrate_mbps);
+    }
     var noFfmpeg = ff.available === false;
     var mock = Boolean(S.mock);
 
@@ -604,6 +617,37 @@
     syncButtons();
   }
 
+  function extraCall(method, arg) {
+    if (S.mock) {
+      if (method === "gstream_record") {
+        S.mockRec = !S.mockRec;
+        toast(S.mockRec ? "Recording the raw stream (mock)" : "Recording stopped (mock)", "info");
+        mockTick();
+        return;
+      }
+      if (method === "gstream_set_bitrate") {
+        S.mockBitrate = arg;
+        toast("Bitrate set to " + arg + " Mbps (mock)", "info");
+        mockTick();
+        return;
+      }
+    }
+    var a = api();
+    if (!a || typeof a[method] !== "function") {
+      toast(method + "() is not exposed by this backend.", "error");
+      return;
+    }
+    var pr;
+    try { pr = Promise.resolve(a[method](arg)); } catch (err) { pr = Promise.reject(err); }
+    pr.then(function (res) {
+      var ok = res && res.ok !== false;
+      toast((res && res.message) || (ok ? "Done." : "Failed."), ok ? "success" : "error");
+      if (S.mounted) setTimeout(poll, 200);
+    }).catch(function (err) {
+      toast(errText(err), "error");
+    });
+  }
+
   function control(which) {
     if (S.busy) return;
     if (S.mock) { mockControl(which); return; }
@@ -741,6 +785,12 @@
     e.gsRefresh.addEventListener("click", function () {
       if (S.mock) { mockTick(); toast("Stream info refreshed (mock)", "info"); return; }
       poll();
+    });
+    if (e.gsRec) e.gsRec.addEventListener("click", function () {
+      extraCall("gstream_record", !(S.info && S.info.recording));
+    });
+    if (e.gsBitrate) e.gsBitrate.addEventListener("change", function () {
+      extraCall("gstream_set_bitrate", parseInt(e.gsBitrate.value, 10) || 40);
     });
     e.gsFsBtn.addEventListener("click", toggleFullscreen);
     e.gsStageFs.addEventListener("click", function (ev) { ev.stopPropagation(); toggleFullscreen(); });

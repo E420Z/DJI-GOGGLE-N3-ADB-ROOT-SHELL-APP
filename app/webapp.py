@@ -29,7 +29,7 @@ from ui.live import LiveStream, capture_png, SCALE_BY_LABEL  # noqa: E402
 from n3live import N3Live  # noqa: E402
 from gstream import GogglesStream  # noqa: E402
 
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 PREFS = os.path.join(APP_DIR, "state", "web_prefs.json")
 SHOTS = os.path.join(APP_DIR, "state", "screenshots")
 
@@ -422,6 +422,12 @@ class Api:
 
     def gstream_stop(self) -> dict:
         return self._gs().stop()
+
+    def gstream_record(self, on: bool = True) -> dict:
+        return self._gs().set_record(bool(on))
+
+    def gstream_set_bitrate(self, mbps: int = 40) -> dict:
+        return self._gs().set_bitrate(mbps)
 
     # -------------------------------------------------------------- sparrow2
     S2_DIR = "/data/local/tmp/s2cap"

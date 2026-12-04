@@ -545,3 +545,23 @@
   .gs-hud-top { top: 12px; }
   .gs-corners { display: none; }
 }
+
+.gs-rate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.gs-rate select {
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--surface-top), var(--surface-bottom));
+  color: var(--text);
+  font: inherit;
+}
+#gsRec.is-recording {
+  border-color: #e5484d;
+  color: #e5484d;
+}

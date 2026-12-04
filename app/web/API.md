@@ -121,10 +121,13 @@ gstream_info() -> {
   stream_url,                       // http://127.0.0.1:8771/stream.mp4 when live
   stats: { fps, kbps, frames, dropped, width, height, latency_ms, bytes },
   device: { mod, fills, sent, drops, props },
-  ffmpeg: { available, path }
+  ffmpeg: { available, path },
+  recording, record_path, bitrate_mbps
 }
 gstream_start() -> { ok, message, state, stream_url? }
 gstream_stop()  -> { ok, message, stats }
+gstream_record(on) -> { ok, recording, path, mp4? }
+gstream_set_bitrate(mbps) -> { ok, message, bitrate, bitrate_mbps, restart }
 ```
 
 `gstream_start` deploys `n3encstream.so` to `/vendor`, restarts the goggles UI

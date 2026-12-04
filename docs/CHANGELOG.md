@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.0 — original recording + bitrate control (2026-12-04)
+
+- Goggles Stream: **Record original** saves the raw device H.264 to
+  `Videos\N3` (no PC encode) and remuxes to MP4 via TEMP (Controlled Folder
+  Access blocks direct ffmpeg writes).
+- **Bitrate** selector (20/30/40/60 Mbps, default 40) via
+  `/data/local/tmp/encstream_bitrate`; applied on the next Start.
+- Fixed the HTTP 503 from the keyframe-only start policy; clients start from the
+  ring again and recover at the next IDR.
+- OSD: documented that the writeback is composited (OSD included); the camera
+  plane has no exposed clean capture path on this firmware.
+- Page/API/README updates.
+
 ## 1.5.1 — page copy fix (2026-12-04)
 
 - Goggles Stream page/help text now says the PC normalizes to CFR 60 with

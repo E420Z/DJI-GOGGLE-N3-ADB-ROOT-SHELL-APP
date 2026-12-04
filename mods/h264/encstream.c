@@ -29,6 +29,7 @@ typedef int (*pthread_create_fn)(unsigned long *, const void *,
 #define ARM_PATH   "/data/local/tmp/encstream_on"
 #define LOCK_PATH  "/data/local/tmp/encstream_lock"
 #define STAT_PATH  "/data/local/tmp/encstream.stat"
+#define BR_PATH    "/data/local/tmp/encstream_bitrate"
 #define PORT       5573
 #define RING_SIZE  (8 * 1024 * 1024)
 #define CHUNK      65536
@@ -161,6 +162,24 @@ static void mem_copy(void *dst, const void *src, long n) {
 
 static int marker_present(void) {
     return sys_faccessat(AT_FDCWD, ARM_PATH, 0) == 0;
+}
+
+/* Small decimal file, e.g. the requested bitrate. */
+static long read_int_file(const char *path, long def) {
+    int fd = (int)sys_openat(AT_FDCWD, path, 0, 0);
+    if (fd < 0) return def;
+    char b[24];
+    long n = sys_read(fd, b, sizeof(b) - 1);
+    sys_close(fd);
+    if (n <= 0) return def;
+    b[n] = 0;
+    long v = 0;
+    int any = 0;
+    for (long i = 0; i < n; i++) {
+        if (b[i] >= '0' && b[i] <= '9') { v = v * 10 + (b[i] - '0'); any = 1; }
+        else if (any) break;
+    }
+    return any ? v : def;
 }
 
 static void ver(void *p, unsigned n) {
@@ -336,6 +355,10 @@ static int wait_flag(volatile int *f, int ms) {
 
 /* ---- graph: LCDC reader tunnelled into a second vc8000e ---- */
 static int omx_start(void) {
+    long br = read_int_file(BR_PATH, BITRATE);
+    if (br < 5000000) br = 5000000;
+    if (br > 60000000) br = 60000000;
+    NTLOG_INT("bitrate=", (int)br);
     dlopen_fn pdlopen = (dlopen_fn)g_dlsym(RTLD_DEFAULT, "dlopen");
     dlsym_fn pdlsym = (dlsym_fn)g_dlsym(RTLD_DEFAULT, "dlsym");
     if (!pdlopen || !pdlsym) { NTLOG("no dlopen"); return 0; }
@@ -374,7 +397,7 @@ static int omx_start(void) {
             pd.format.video.eCompressionFormat = OMX_VIDEO_CodingAVC;
             pd.format.video.nFrameWidth = W;
             pd.format.video.nFrameHeight = H;
-            pd.format.video.nBitrate = BITRATE;
+            pd.format.video.nBitrate = (OMX_U32)br;
             pd.format.video.xFramerate = 60 << 16;
             pd.nBufferCountActual = OUT_BUFS;
         }

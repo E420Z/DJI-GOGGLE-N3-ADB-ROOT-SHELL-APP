@@ -26,6 +26,17 @@
             <div class="gs-hero-actions">
               <span class="badge" data-risk="EXPERIMENTAL">Experimental</span>
               <button class="btn btn-sm btn-ghost" id="gsRefresh" type="button" title="Refresh stream info"><svg class="i"><use href="#i-refresh"/></svg><span>Refresh</span></button>
+              <label class="gs-rate" title="Goggles encoder target bitrate">
+                <span>Bitrate</span>
+                <select id="gsBitrate" aria-label="Goggles bitrate">
+                  <option value="20">20</option>
+                  <option value="30">30</option>
+                  <option value="40" selected>40</option>
+                  <option value="60">60</option>
+                </select>
+                <span>Mbps</span>
+              </label>
+              <button class="btn btn-sm btn-ghost" id="gsRec" type="button" title="Save the raw goggles H.264 (original quality)"><span>Record original</span></button>
               <button class="btn btn-sm gs-fs-btn" id="gsFsBtn" type="button" data-fs="off" aria-pressed="false" title="Fullscreen (F or double-click the video)">
                 <span class="gs-glyph gs-fs-enter" aria-hidden="true">⛶</span><svg class="i gs-fs-exit" aria-hidden="true"><use href="#i-x"/></svg><span id="gsFsLabel">Fullscreen</span>
               </button>

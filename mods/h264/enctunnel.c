@@ -33,7 +33,7 @@ static inline long sys_unlink(const char *p) {
 }
 
 #define CHAN_JSON "{\"channel_id\":1,\"device\":\"local_mdc\"," \
-                  "\"name\":\"zv900_liveview_lcdc_chn\",\"type\":0}"
+                  "\"name\":\"zv900_liveview_pigeon_chn\",\"type\":0}"
 #define W 1920
 #define H 1080
 #define STRIDE 2048
@@ -230,7 +230,7 @@ static void worker(void) {
             pd.format.video.nFrameHeight = H;
             pd.format.video.nBitrate = BITRATE;
             pd.format.video.xFramerate = 60 << 16;
-            pd.nBufferCountActual = OUT_BUFS;
+            pd.nBufferCountActual = IN_BUFS;
         }
         NTLOG_INT(p == 0 ? "enc in set=" : "enc out set=",
                   (int)OMX_SetParameter(g_enc, OMX_IndexParamPortDefinition, &pd));

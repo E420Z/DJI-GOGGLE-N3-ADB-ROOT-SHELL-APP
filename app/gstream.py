@@ -20,6 +20,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -143,16 +144,14 @@ class StreamBuffer:
     def start(self, timeout: float = 8.0):
         end = time.time() + timeout
         with self.lock:
-            while not self.closed:
-                if self.init and self.segs:
-                    for i, is_sync in enumerate(self.sync):
-                        if is_sync:
-                            return self.init, self.floor + i
+            while not (self.init and self.segs) and not self.closed:
                 left = end - time.time()
                 if left <= 0:
                     return None
                 self.lock.wait(left)
-            return None
+            if self.closed:
+                return None
+            return self.init, self.floor
 
     def next_seg(self, cursor: int, timeout: float = 5.0):
         end = time.time() + timeout
@@ -258,6 +257,10 @@ class GogglesStream:
         self._stat_t = 0.0
         self._dev_t = 0.0
         self._dev_frames = 0
+        self.bitrate = 40_000_000
+        self.rec_file = None
+        self.rec_path = ""
+        self._rec_lock = threading.Lock()
         self._stop = threading.Event()
         atexit.register(self._on_exit)
 
@@ -357,6 +360,8 @@ class GogglesStream:
                 raise RuntimeError(err)
 
             self._sh("rm -f %s" % MARKER, 10)
+            self._sh("echo %d > /data/local/tmp/encstream_bitrate"
+                     % int(self.bitrate), 10)
             self._sh("setprop test.applv.enable 1; setprop test.applv.func.on 1", 10)
             time.sleep(1.8)
             self._sh("touch %s" % MARKER, 10)
@@ -386,8 +391,9 @@ class GogglesStream:
                 self.threads.append(t)
 
             self.state = "live"
-            self.message = ("Live: 1080p high-bitrate H.264 (60 Mbps target, "
-                            "~%d fps over USB)." % STREAM_RATE)
+            self.message = ("Live: 1080p high-bitrate H.264 (%d Mbps target, "
+                            "~%d fps over USB)." % (self.bitrate // 1_000_000,
+                                                    STREAM_RATE))
             self.last_error = ""
             return {"ok": True, "message": self.message, "state": self.state,
                     "stream_url": STREAM_URL}
@@ -414,6 +420,7 @@ class GogglesStream:
             self._sh("setprop test.applv.func.on 0; setprop test.applv.enable 0", 10)
         except Exception:  # noqa: BLE001
             pass
+        self._finish_record()
         if self.sock is not None:
             try:
                 self.sock.close()
@@ -433,6 +440,60 @@ class GogglesStream:
         self.buf.close()
         self.fps = self.kbps = 0.0
         self.device = {}
+
+    # --------------------------------------------------------------- recording
+    def set_record(self, on: bool) -> dict:
+        """Save the raw device H.264 (original quality, no PC encode)."""
+        with self._rec_lock:
+            if on:
+                if self.rec_file is not None:
+                    return {"ok": True, "recording": True, "path": self.rec_path}
+                try:
+                    folder = os.path.join(os.path.expanduser("~"), "Videos", "N3")
+                    os.makedirs(folder, exist_ok=True)
+                    path = os.path.join(
+                        folder, "goggles-%s.h264" % time.strftime("%Y%m%d-%H%M%S"))
+                    self.rec_file = open(path, "wb")
+                    self.rec_path = path
+                    return {"ok": True, "recording": True, "path": path}
+                except Exception as exc:  # noqa: BLE001
+                    self.rec_file = None
+                    return {"ok": False, "recording": False,
+                            "message": "Could not open the recording: %s" % exc}
+            mp4 = self._finish_record()
+            return {"ok": True, "recording": False, "path": self.rec_path,
+                    "mp4": mp4}
+
+    def _finish_record(self) -> str:
+        with self._rec_lock:
+            f = self.rec_file
+            path = self.rec_path
+            self.rec_file = None
+            if f is not None:
+                try:
+                    f.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if not (path and os.path.exists(path) and os.path.getsize(path) > 1024):
+                return ""
+            mp4 = path[:-5] + ".mp4" if path.lower().endswith(".h264") else path + ".mp4"
+            if not self.ffmpeg:
+                return path
+            try:
+                tmp = os.path.join(tempfile.gettempdir(),
+                                   "n3-rec-%d.mp4" % int(time.time() * 1000))
+                subprocess.run(
+                    [self.ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                     "-framerate", "60", "-i", path, "-c", "copy", tmp],
+                    timeout=180,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                    if sys.platform == "win32" else 0)
+                if os.path.exists(tmp):
+                    shutil.move(tmp, mp4)
+                    return mp4
+            except Exception:  # noqa: BLE001
+                pass
+            return path
 
     # ------------------------------------------------------------------- http
     def _start_http(self) -> None:
@@ -507,6 +568,11 @@ class GogglesStream:
                 return
             chunk = bytes(buf[:n])
             self.bytes += n
+            if self.rec_file is not None:
+                try:
+                    self.rec_file.write(chunk)
+                except Exception:  # noqa: BLE001
+                    self.rec_file = None
             proc = self.proc
             if proc is not None and proc.stdin is not None:
                 try:
@@ -555,6 +621,22 @@ class GogglesStream:
         self._cleanup()
 
     # ------------------------------------------------------------------- info
+    def set_bitrate(self, mbps: int) -> dict:
+        try:
+            mbps = int(mbps)
+        except (TypeError, ValueError):
+            mbps = 40
+        mbps = max(10, min(60, mbps))
+        self.bitrate = mbps * 1_000_000
+        with self.lock:
+            live = self.state == "live"
+        return {"ok": True,
+                "message": ("Bitrate set to %d Mbps; applies on the next Start."
+                            % mbps) if live else
+                           ("Bitrate set to %d Mbps." % mbps),
+                "bitrate": self.bitrate, "bitrate_mbps": mbps,
+                "restart": live}
+
     def _stats(self) -> dict:
         return {
             "fps": round(self.fps, 1),
@@ -565,6 +647,7 @@ class GogglesStream:
             "height": self.height,
             "latency_ms": 0,
             "bytes": self.bytes,
+            "bitrate": self.bitrate,
         }
 
     def info(self) -> dict:
@@ -585,5 +668,8 @@ class GogglesStream:
             "stream_url": STREAM_URL if self.state == "live" else "",
             "stats": self._stats(),
             "device": dev,
+            "recording": self.rec_file is not None,
+            "record_path": self.rec_path,
+            "bitrate_mbps": self.bitrate // 1_000_000,
             "ffmpeg": {"available": bool(self.ffmpeg), "path": self.ffmpeg},
         }
