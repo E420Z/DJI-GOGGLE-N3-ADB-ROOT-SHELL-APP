@@ -467,6 +467,29 @@ run the shim in the correct domain, but it needs a **reboot** to load the rc
 and is a boot-time vendor change. It needs explicit approval and a recovery
 plan. TEE 0x84 secure-debug auth / boot-chain `mp_state` remains out of scope.
 
+### Safety decision (2026-12-04)
+
+The `/vendor/etc/init` wrapper was considered and **rejected**. It is a
+boot-time init/policy change, not an allowed `/vendor` flat mod/theme lib, and
+it conflicts with the project's safety guarantees:
+
+- README: "nothing is installed in the boot chain"; a power cycle restores
+  stock.
+- `SAFETY.md`: allowed `/vendor` writes are flat mods/theme libs; the shipped
+  app has no boot persistence; the perma-root experiment explicitly never uses
+  `/system` or `/vendor`.
+- `SAFETY.md`: kernel, boot image, cmdline and policy changes are out of scope;
+  the proposed `seclabel` is a policy-adjacent boot change.
+
+Hard-brick risk is low (no `/system`, verity, partition, boot-image or OTP
+writes), but **soft-brick / service risk is real**: a bad rc or a failed
+`dji_amt` can break AMT/auth/UI, and recovery is no longer a simple power
+cycle while the rc is installed. Do not install it.
+
+The userspace `pro_state` test was cleaned up: marker files removed, stock
+`dji_amt` restarted, shim removed. The only remaining native-analog paths are a
+TEE/boot-chain exploit (out of scope) or a hardware tap.
+
 ### Safety
 
 - No firmware writes, no RF tuning, no OTP/secure-debug.
