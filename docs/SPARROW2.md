@@ -461,6 +461,20 @@ Test performed:
   restarted stock `dji_amt`, removed the shim; stock UI, AMT and radio link
   were healthy afterwards.
 
+Source and reproduction:
+
+- Source: [`research/prostate_shim.c`](research/prostate_shim.c).
+- Build:
+  `zig cc -target aarch64-linux-gnu -shared -fPIC -nostdlib -O2 "-Wl,-soname,n3prostate.so" -o n3prostate.so research/prostate_shim.c`
+- Push to `/vendor/n3prostate.so`, stop the init `dji_amt`
+  (`setprop dji.amt_service 0`), then:
+  `LD_PRELOAD=/vendor/n3prostate.so setsid /system/bin/dji_amt &`
+- The shim creates `/data/sysmode_factory`; that is the observable factory
+  branch. Query with `duss_shell` `00/F4` if the service binds.
+- Restore: kill the manual pid, remove `/data/sysmode_factory` and the
+  factory marker(s), `setprop dji.amt_service 1`, remove the shim.
+  Do this while the root shell is still up.
+
 Not done: a `/vendor/etc/init` service with
 `seclabel u:r:dji_amt:s0` + `setenv LD_PRELOAD /vendor/n3prostate.so` would
 run the shim in the correct domain, but it needs a **reboot** to load the rc
@@ -485,6 +499,20 @@ Hard-brick risk is low (no `/system`, verity, partition, boot-image or OTP
 writes), but **soft-brick / service risk is real**: a bad rc or a failed
 `dji_amt` can break AMT/auth/UI, and recovery is no longer a simple power
 cycle while the rc is installed. Do not install it.
+
+### Would SELinux permissive help?
+
+**For the domain/socket blocker, yes.** With SELinux permissive, the temporary
+`dji_amt` started from `dji_services` would no longer be denied the socket /
+process / file accesses, so it could bind `0x1c02` and expose the 249-entry
+factory table. It does **not** change the real TEE `pro_state` (the shim is
+still needed) or `mp_state`; factory commands that require TEE secure-debug
+auth would still fail.
+
+But obtaining permissive requires a boot image, cmdline or policy change.
+`setenforce` is denied in every reachable domain, and the safety docs list
+kernel/boot/cmdline/policy changes as out of scope. There is no safe unbrick
+path for a bad boot change. **Do not pursue permissive on this device.**
 
 The userspace `pro_state` test was cleaned up: marker files removed, stock
 `dji_amt` restarted, shim removed. The only remaining native-analog paths are a
