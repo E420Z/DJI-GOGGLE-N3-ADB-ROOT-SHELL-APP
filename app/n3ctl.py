@@ -265,6 +265,23 @@ def _n3_usb_devices():
     return devs
 
 
+def _n3_usb_devices_settled(tries: int = 3, delay: float = 1.0):
+    """_n3_usb_devices(), retried briefly.
+
+    Right after "ipconfig /renew" on the DJI adapter (ensure_goggles_link),
+    Windows' PnP state can be mid-transition for a moment and
+    Get-PnpDevice -PresentOnly misses a device that is really still there.
+    A single empty read is not trusted; only an empty read repeated across
+    `tries` attempts, `delay` seconds apart, is treated as "really gone".
+    """
+    for i in range(tries):
+        devs = _n3_usb_devices()
+        if devs or i == tries - 1:
+            return devs
+        time.sleep(delay)
+    return []
+
+
 def _local_ipv4():
     """IPv4 addresses of the N3 RNDIS adapter only (cached 20 s).
 
@@ -545,7 +562,7 @@ def start_root(log=_noop) -> bool:
         log("Root shell is already running on %s:%d." % (HOST, PORT))
         return True
     if not _EXPLICIT_HOST:
-        if not _n3_usb_devices():
+        if not _n3_usb_devices_settled():
             log("No DJI N3 on USB (VID 2CA3). Connect it directly with a "
                 "data-capable cable and power it on.")
             return False
