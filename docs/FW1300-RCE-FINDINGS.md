@@ -1,9 +1,12 @@
-# Firmware 1300: the `dji_blackbox` RCE is reached, but the shell never binds
+# Firmware 1300: the `dji_blackbox` RCE works (uid 0 confirmed), after fixing three app-side bugs
 
 Research date: 2026-12-04. Owner's device (see issue #3 for the original
 report). This documents the diagnostic session that followed that issue:
 what was tested, in what order, and what each result does and does not
-establish. No new offset, patch or working exploit for 1300 is claimed.
+establish. **Update (same day): after the app-side fixes in section 4
+and running as Administrator, the root shell bound successfully —
+see section 6. The sections below were written before that success and
+are kept for the record; read section 6 for the current conclusion.**
 
 ## Summary
 
@@ -130,3 +133,61 @@ Not established:
   pack, `docs/research/n3/N3_VERSION_MATRIX.md` in
   `AndriiShramko/shramko-goggles-link` (community measurement, not
   reproduced here).
+
+## 6. Update: the root shell bound successfully
+
+After all three app-side fixes in section 4 were applied and the app
+was run as **Administrator**, a later "Start root" attempt produced:
+
+```
+Trying 192.168.60/24 on 'Ethernet 3'...
+Scanning for the root shell: 192.168.60.2, 192.168.60.129
+Sweeping 192.168.60.1-254 on 'Ethernet 3' for port 4444...
+Root shell found at 192.168.60.2:4444.
+Root shell is up: 192.168.60.2:4444 (uid 0, dji_services).
+```
+
+This is the same success signature documented for 0900 in
+`docs/ROOT-EXPLOIT.md`. The App UI's own setup checklist also shows
+"Start root" complete and moves on to "Enable ADB".
+
+### What this changes
+
+The earlier sections' framing ("the shell never binds",
+"injection itself being rejected") was accurate for the specific runs
+they describe, but **was not the device's permanent state**. The
+dji_blackbox RCE does work on 1300. The failures in sections 1–4 are
+now better explained as a mix of:
+
+- Not running as Administrator, so the static-subnet fallback
+  (`New-NetIPAddress` on `192.168.60.1`) could never actually be set,
+  which left only the APIPA/169.254 addresses to scan — and this
+  device's real shell address was the static `192.168.60.2` subnet,
+  not an APIPA one.
+- The three app bugs in section 4 (USB-presence race, Turkish-locale
+  decode crash, DJI Assistant 2 holding the USB interface), any one of
+  which alone was enough to stop the flow before the payload, or
+  before the static-subnet step, ever ran.
+- Possible device-side state (the exporter's documented idle/dedup
+  logic in `docs/ROOT-EXPLOIT.md`) causing an intermittent `d6` on some
+  attempts independent of firmware version — this was not isolated
+  before the working run above, and should not be assumed fixed.
+
+### What is still open
+
+- The `0xd6` responses seen earlier in this session (sections 1 and 3)
+  are not retracted; they were real captures. Whether they were
+  a transient exporter state, a side effect of the three app bugs
+  interacting with retries, or something else specific to certain
+  payload strings, is **not resolved** by this one success. The
+  payload-content sweep (`exploit/probe_payload_sweep.py`) is still
+  worth running to settle that question properly.
+- This was one successful run. Reproducing it (fresh power-on,
+  Administrator mode, DJI Assistant 2 closed, current `app/n3ctl.py`)
+  would confirm it is reliably repeatable rather than a one-off.
+
+**Practical takeaway for this issue: running N3 ROOT as Administrator,
+with DJI Assistant 2 fully closed, got a working root shell on
+firmware 1300.** That is the fix to lead with; the `d6`/table-shift
+investigation above was valuable diagnostic work but turned out not to
+be the actual blocker.
