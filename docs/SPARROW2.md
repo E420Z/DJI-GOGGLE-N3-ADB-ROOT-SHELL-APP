@@ -446,5 +446,11 @@ This is the **sysmode factory scene**, separate from the old §6 file flag.
    the radio SDRUART line `factory_mode=1`.
 2. If factory mode comes up, retry `sdr_shell`/`0x18` and enumerate
    `local_cmd` (e.g. `0x8018 capture`) for an RX/analog/IQ command.
-3. If `/proc/mem` stays blocked, use `/dev/fmem` + `/proc/<pid>/pagemap`
-   (read-only) to dump the AMT table.
+3. `/dev/fmem` + `/proc/<pid>/pagemap` was tested (read-only): pagemap
+   entries read as zero, so the AMT table cannot be targeted by virtual
+   address. `fmem` reads AP DRAM only, not Sparrow2's internal RAM; a blind
+   physical scan is not targeted and was **not** attempted.
+4. The guarded subnode test (`start_factory` to `0x0801`/`0x0800`/`0x0e00`)
+   was prepared but **not run**: the earlier §6 factory attempt failed, and the
+   correct sysmode/AMT event id is still unknown. Do not brute-force factory
+   mode.
