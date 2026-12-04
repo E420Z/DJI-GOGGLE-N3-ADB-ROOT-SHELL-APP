@@ -433,6 +433,40 @@ This is the **sysmode factory scene**, separate from the old §6 file flag.
 - `duss_shell` cannot save its config (`/data/dji` create/load fails), so it
   defaults to host `0x1c01`. Setting a PC/test source host is still open.
 
+### Userspace `pro_state` test (2026-12-04)
+
+Cross-check from another session:
+
+- The unit boots `mp_state=production`; `/proc/cmdline` is read-only and set by
+  the boot chain. No userspace writer was found.
+- Runtime `00/44 start_factory` only creates
+  `/data/dji/cfg/in_factory[_oneshot]` and `/data/sysmode_factory`; it does not
+  change `mp_state`, and the oneshot marker is deleted on the next boot.
+- `dji_amt` enters its ENG/FACTORY branch only if TEE `pro_state()` returns
+  `0xf0/0xf1`. This unit takes the production path (state `0xfd`), so the
+  249-entry command table stays shadowed and live `00/F4` returns `e0`.
+- `setup_usb.sh` gates ADB on `/proc/cmdline` (`mp_state=production` + no
+  `secure_debug`), not on the `/data` marker files.
+
+Test performed:
+
+- Built a freestanding `LD_PRELOAD` shim returning `pro_state() = 0xf0`
+  (`n3prostate.so`, 2.8 KB).
+- Stopped the init `dji_amt`, started a temporary `/system/bin/dji_amt` with
+  the shim. It **entered the factory branch** (created
+  `/data/sysmode_factory`), but the process ran in `u:r:dji_services:s0`,
+  not `u:r:dji_amt:s0`; it did not bind `0x1c02`, and `00/F4` had no peer.
+- `runcon u:r:dji_amt:s0` is **denied** by SELinux.
+- Cleanup: removed `/data/sysmode_factory` and the factory marker(s),
+  restarted stock `dji_amt`, removed the shim; stock UI, AMT and radio link
+  were healthy afterwards.
+
+Not done: a `/vendor/etc/init` service with
+`seclabel u:r:dji_amt:s0` + `setenv LD_PRELOAD /vendor/n3prostate.so` would
+run the shim in the correct domain, but it needs a **reboot** to load the rc
+and is a boot-time vendor change. It needs explicit approval and a recovery
+plan. TEE 0x84 secure-debug auth / boot-chain `mp_state` remains out of scope.
+
 ### Safety
 
 - No firmware writes, no RF tuning, no OTP/secure-debug.
