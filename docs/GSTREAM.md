@@ -84,8 +84,9 @@ composited screen, so the goggles OSD is included. The camera itself is VOP
 **plane 4 (1440×1080 YUV)**; the OSD/UI is on **gfx0/gfx1**, blended by the VOP
 before the writeback. There is no exposed writeback layer mask (only panel
 `bld*_uplayer_sel`), the `video_reader.lcdc` component returns the composited
-ARGB, `zv900_liveview_pigeon_chn` is the USB/secondary liveview (0 frames over
-RF), and the UVC sink is a vendor bulk protocol with no UVC gadget configured.
+ARGB, `zv900_liveview_pigeon_chn` is a **legacy Pigeon RF-modem channel**
+(old goggles; not N3 Sparrow2) and was **unfed in a live O4 test (0 frames)**,
+and the UVC sink is a vendor bulk protocol with no UVC gadget configured.
 Removing the OSD while keeping it on the goggles would need a VOP writeback
 plane mask or a decoder-output tap, neither exposed by this firmware. The clean
 compressed H.265 does exist earlier in the chain, on the internal C5/Sparrow2

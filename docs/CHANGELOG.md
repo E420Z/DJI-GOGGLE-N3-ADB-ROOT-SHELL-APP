@@ -2,16 +2,29 @@
 
 ## Unreleased — research: OSD-free tap + SELinux runtime audit (2026-12-04)
 
-Documentation and SDK only; no runtime or release change.
+Documentation, SDK, and an opt-in debug hook; no release.
 
 - **OSD-free tap map** (`docs/RAW-VIDEO-TAP.md`): the clean compressed H.265 is
   on the internal C5/Sparrow2 USB **interface 3 "MA Channel"** (bulk `0x84`),
-  pre-decode and pre-OSD. The display path is composited: camera plane 4 →
-  gfx0/gfx1 → writeback plane 7 → `zv900_liveview_lcdc_chn`, so the shipped
-  stream carries the OSD. No passive userspace tap exists on 0900: `usbmon`
-  and tracefs/kprobes are absent, the bulk endpoint has a single claimer, and
-  `/proc/display/testcmd` is a one-shot debug path. Options and risk (air-unit
-  recording, external USB 3 analyzer, active claim, writeback mask) are listed.
+  pre-decode and pre-OSD. The display path is composited: camera plane 4
+  (1440×1080) → gfx0/gfx1 → writeback plane 7 → `zv900_liveview_lcdc_chn`, so
+  the shipped stream carries the OSD. No passive userspace tap exists on 0900:
+  `usbmon` and tracefs/kprobes are absent, the bulk endpoint has a single
+  claimer, and `/proc/display/testcmd dumpframe` is a burst debug dump (~6 fps),
+  not a live stream. Options and risk (air-unit recording, external USB 3
+  analyzer, active claim, writeback mask) are listed.
+- **Pigeon is legacy, not N3** (live O4 test, 2026-12-04): plane 4 ran at
+  1440×1080 / ~59.94 fps. A reader pointed at `zv900_liveview_pigeon_chn`
+  accepted the URI and reported 1920×1080 / stride 2048 / YUV420SP, tunnelled
+  and executed, but delivered **0 frames in 3 s**. Pigeon is the old goggles RF
+  modem; N3 uses Sparrow2. The channel is not a usable clean tap.
+- **`n3encstream` channel override** (debug): optional
+  `/data/local/tmp/encstream_chan` selects an MDC channel (default
+  `zv900_liveview_lcdc_chn`). `app/gstream.py` clears the file on every start so
+  a stale override cannot break the normal OSD route.
+- **`dumpframe` characterised**: `path` writes one frame, `dir` writes `num`
+  files; a 1920×1080 ARGB frame is 8,294,400 B; ~6 fps (~50 MB/s). A FIFO is not
+  a viable stream (the driver creates the file per frame).
 - **SELinux runtime audit** (`docs/SELINUX-TOGGLE.md`): `setenforce` is denied
   in `dji_services`, `su`, and the non-root `shell` domain (reached with
   `service.adb.root 0` + a USB rebind from `dji_services`). `runcon`/`run-as`

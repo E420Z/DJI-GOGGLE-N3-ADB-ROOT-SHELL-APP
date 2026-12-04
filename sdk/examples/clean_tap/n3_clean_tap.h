@@ -47,8 +47,12 @@
 #define N3_CT_VOP_PLANE_WRB       7      /* 1920x1080 rgb888-i32 writeback*/
 
 #define N3_CT_MDC_LCDC_CHANNEL    "zv900_liveview_lcdc_chn"
-#define N3_CT_MDC_PIGEON_CHANNEL  "zv900_liveview_pigeon_chn"
+#define N3_CT_MDC_PIGEON_CHANNEL  "zv900_liveview_pigeon_chn"  /* legacy Pigeon modem, unfed on N3 */
+#define N3_CT_MDC_SECONDARY_CHANNEL "secondary_liveview_chn"   /* 640x360 USB iface 0, ep 0x81 */
 
+/* The N3 liveview source is wlvdec, not a separate vc8000d decoder handle. */
+#define N3_CT_WLVDEC_COMP         "OMX.dji.video_reader.wlvdec"
+#define N3_CT_SPLITTER_COMP       "OMX.dji.video_splitter.yuv"
 #define N3_CT_DECODER_HEVC        "OMX.dji.video_decoder.hevc.vc8000d"
 #define N3_CT_DECODER_AVC         "OMX.dji.video_decoder.avc.vc8000d"
 

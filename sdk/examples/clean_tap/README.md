@@ -14,19 +14,30 @@ writeback (OSD included).
 ```
 O4 / Sparrow2 (C5) --USB3 5 Gbps--> AP
     interface 3 "MA Channel", bulk IN 0x84, compressed H.265   <- clean
-        -> AP decoder (OMX.dji.video_decoder.hevc.vc8000d)     <- clean
-            -> VOP video plane 4 (1440x1080 NV12)              <- clean
-                -> VOP gfx0/gfx1 blend (OSD/UI)                <- OSD from here
-                    -> VOP writeback plane 7
-                        -> zv900_liveview_lcdc_chn             <- shipped stream
+        -> OMX.dji.video_reader.wlvdec (H.265 -> YUV420SP)     <- clean
+            -> OMX.dji.video_splitter.yuv
+                -> extra_blending -> VOP plane 4 (1440x1080)   <- clean
+                    -> gfx0/gfx1 blend                         <- OSD from here
+                        -> VOP writeback plane 7 -> LCDC stream
+                -> camera_2d.lazymode -> mdc_sender
+                    -> zv900_liveview_pigeon_chn               <- legacy, unfed
 ```
 
 | Point | Clean | Reachable |
 |---|---|---|
 | C5 interface 3 (H.265) | yes | only by the single usbfs/media claimer; no usbmon |
-| Decoder output | yes | owned by `dji_media_server`; no second input |
-| Video plane 4 | yes | no capture/export node; `dumpframe` is a one-shot debug |
+| `wlvdec` output | yes | inside the media-server graph; no second input |
+| Video plane 4 | yes | `dumpframe` burst only (~6 fps for 8 MB frames), not a stream |
 | Writeback plane 7 | no | `OMX.dji.video_reader.mdc` (shipped) |
+
+## The pigeon channel is legacy
+
+`zv900_liveview_pigeon_chn` is named after the **Pigeon RF modem in the older
+goggles**, not the N3's Sparrow2. The N3 pipe config still wires a legacy
+`mdc_sender` branch to it, but in a live O4 test (2026-12-04) a reader accepted
+the URI and reported port 1920×1080 / stride 2048 / YUV420SP, then received
+**0 frames in 3 s** while plane 4 kept running at ~59.94 fps. It is not a
+usable camera channel on N3; the shipping app clears any stale override.
 
 ## Why usbfs does not help
 
@@ -43,8 +54,10 @@ with the vendor media stack and stops the liveview. Passive observation needs
 
 1. **Shipped tunnel** — LCDC writeback, 60 Mbps, OSD included, stable.
 2. **Air-unit recording** — the clean-footage path; copy the file after flight.
-3. `/proc/display/testcmd dumpframe` — debug one-shot of a display plane; needs
-   a live feed, not a 60 fps stream, format/path undocumented. Untested.
+3. `/proc/display/testcmd dumpframe` — tested on plane 5: `path` writes one
+   frame, `dir` writes `num` files; ~6 fps for 1920×1080 ARGB (~50 MB/s), so a
+   burst/still tool, not a live 60 fps stream. Plane 4 works when the O4 is
+   live; format/path are undocumented.
 4. **External USB 3 analyzer** inline on the C5 link — electrically passive and
    the only reliable clean capture found; invasive hardware, out of SDK scope.
 5. usbfs claim, kernel `usbmon` injection, or boot/policy changes — active,

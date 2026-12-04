@@ -19,8 +19,8 @@ or by an external USB analyzer on the internal C5 link.
 |---|---|---|---|---|---|
 | 1 | VOP **video plane 4** (1440×1080 NV12) | camera frames | no | display debug only (`/proc/display/testcmd dumpframe`) | one-shot debug, not a 60 fps stream |
 | 2 | VOP **writeback plane 7** → `zv900_liveview_lcdc_chn` | composited 1920×1080 | **yes** | `OMX.dji.video_reader.mdc` | **shipped 60 Mbps route** |
-| 3 | `zv900_liveview_pigeon_chn` | secondary/USB liveview | no | MDC channel | 0 frames over RF (not the camera feed) |
-| 4 | decoder output (`OMX.dji.video_decoder.hevc.vc8000d`) | decoded camera | no | owned by `dji_media_server`; no second input | no tap |
+| 3 | `zv900_liveview_pigeon_chn` | legacy "Pigeon" RF modem channel (old goggles), **not N3 Sparrow2** | no | MDC channel | unfed on N3: 0 frames (tested) |
+| 4 | decoder output (`OMX.dji.video_reader.wlvdec` inside the liveview pipe) | decoded camera | no | owned by `dji_media_server`; no second input | no tap |
 | 5 | **C5 USB "MA Channel"** (iface 3, ep `0x84`) | compressed H.265, pre-decode | no | usbfs endpoint, single claimer | no **passive** tap (needs usbmon) |
 | 6 | 5.8 GHz RF | encrypted OFDM | no | no IQ/ADC interface; encrypted firmware | no |
 
@@ -46,8 +46,9 @@ blended result. Findings from the firmware/display probe:
 - `/proc/display/testcmd` exposes `dumpregs`, `dumpframe`, `setparam`, `print`.
   `dumpframe` is a debug frame dump, not a streaming capture node; there is no
   v4l2/DRM/dmabuf export for plane 4.
-- `zv900_liveview_pigeon_chn` is the USB/secondary liveview channel, and showed
-  **0 frames** with an O4 link; it is not the camera feed.
+- `zv900_liveview_pigeon_chn` is the **legacy "Pigeon" RF-modem channel**
+  (old goggles), not an N3 camera path; it showed **0 frames** with the O4
+  live and is unfed on N3. See section 3.
 - The UVC sink is a vendor bulk protocol; the stock USB gadget has no UVC
   function (`ffs.adb`, `ffs.bulk*`, `mass_storage`, `rndis` only).
 
@@ -70,6 +71,11 @@ a PCIe block. It is the compressed video source, pre-decode and pre-OSD.
 
 - The media/MA channel is **interface 3**, bulk IN endpoint **`0x84`**, bulk
   OUT `0x04`. It carries the compressed H.265 liveview that the AP decodes.
+- The vendor pipe reads it with **`OMX.dji.video_reader.wlvdec`**
+  (`/system/etc/latency_first_lvpipe.json`): `wl_port_id 0`, `usb_ep_in 132
+  (0x84)`, `usb_ep_out 4`, `usb_vid 11427 (0x2ca3)`, `usb_pid 4128 (0x1020)`,
+  `usb_interface 3`, `usb_recv_len 2040`, `input_fmt h265`. The media server
+  claims the interface via usbfs while live.
 - Interface 3 has **no kernel driver** bound (`Driver=(none)`). Interfaces
   4/7/8/9 are claimed through usbfs by vendor userspace.
 - While idle, `/dev/bus/usb/002/002` is held by `dji_sdrs_agent` (1 fd) and
@@ -83,7 +89,33 @@ a PCIe block. It is the compressed video source, pre-decode and pre-OSD.
 The USB bus/device numbers are enumeration-dependent; do not hard-code
 `002/002` beyond a single boot.
 
-## 3. Why there is no passive userspace tap
+## 3. The legacy pigeon channel — tested, not usable
+
+"Naming": **Pigeon** is the RF modem in the older DJI goggles; the N3 uses
+**Sparrow2** (the `C5` USB device). The N3 `latency_first_lvpipe.json` still
+contains a legacy branch:
+
+```
+OMX.dji.video_splitter.yuv port 2
+  -> OMX.dji.camera_2d.lazymode
+  -> OMX.dji.iv_renderer.yuv.mdc_sender
+  -> zv900_liveview_pigeon_chn
+```
+
+Live test with an O4 (2026-12-04):
+
+- Plane 4: **1440×1080 yuv420sp, ~59.94 fps**.
+- Reader URI accepted; output port **1920×1080, stride 2048, fmt 21**
+  (YUV420SP).
+- Tunnel, Idle and Executing all succeeded; the PC client connected.
+- **0 frames / 0 bytes in 3 s**; plane 4 kept running, so the display was
+  untouched.
+
+The channel name is a leftover; the node is not fed on N3. Do not point the
+stream at it. The actual N3 clean source is `wlvdec` on C5 interface 3, which
+the media server claims exclusively.
+
+## 4. Why there is no passive userspace tap
 
 A USB bulk endpoint delivers each transfer to **one** claimer. usbfs
 (`USBDEVFS_CLAIMINTERFACE`) is an *active* claim: a second opener either fails
@@ -111,7 +143,7 @@ Ptrace/`/proc/<pid>/mem` of the media process is denied by SELinux, and
 `/proc/kcore` / `/dev/kmem` do not exist. So there is no supported way to
 *observe* the MA channel while the vendor stack reads it.
 
-## 4. Options, with risk
+## 5. Options, with risk
 
 | Option | Clean? | Risk | Notes |
 |---|---|---|---|
@@ -124,7 +156,7 @@ Ptrace/`/proc/<pid>/mem` of the media process is denied by SELinux, and
 | Kernel `usbmon` injection or kernel rebuild | yes | forbidden | Boot image/kernel change; out of scope. |
 | RF sniff/decrypt | — | prohibited | Encrypted link, no keys, no IQ interface. |
 
-## 5. What a future firmware would need
+## 6. What a future firmware would need
 
 Any one of these would make a clean software tap possible:
 

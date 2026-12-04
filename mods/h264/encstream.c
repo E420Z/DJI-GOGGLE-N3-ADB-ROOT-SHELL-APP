@@ -8,6 +8,10 @@
  *
  * Armed by /data/local/tmp/encstream_on; stops when that file is removed.
  * Writes only /data/local/tmp (stat + log). No /system changes.
+ *
+ * Optional experiment: /data/local/tmp/encstream_chan overrides the MDC
+ * channel name (default zv900_liveview_lcdc_chn). The shipping app clears
+ * that file on every start, so the normal route is always the LCDC writeback.
  */
 #define NTLOG_PREFIX "es"
 #include "natartos_common.h"
@@ -30,6 +34,7 @@ typedef int (*pthread_create_fn)(unsigned long *, const void *,
 #define LOCK_PATH  "/data/local/tmp/encstream_lock"
 #define STAT_PATH  "/data/local/tmp/encstream.stat"
 #define BR_PATH    "/data/local/tmp/encstream_bitrate"
+#define CHAN_PATH  "/data/local/tmp/encstream_chan"
 #define PORT       5573
 #define RING_SIZE  (8 * 1024 * 1024)
 #define CHUNK      65536
@@ -39,8 +44,7 @@ typedef int (*pthread_create_fn)(unsigned long *, const void *,
 #define BITRATE 60000000
 #define OUT_BUFS 4
 
-#define CHAN_JSON "{\"channel_id\":1,\"device\":\"local_mdc\"," \
-                  "\"name\":\"zv900_liveview_lcdc_chn\",\"type\":0}"
+#define CHAN_DEFAULT "zv900_liveview_lcdc_chn"
 
 /* Real vc8000e sequence header (High, level 5.2) measured from the vendor. */
 static const unsigned char SPS_PPS[] = {
@@ -180,6 +184,25 @@ static long read_int_file(const char *path, long def) {
         else if (any) break;
     }
     return any ? v : def;
+}
+
+/* Optional MDC channel override (experimental; default is the LCDC channel). */
+static int read_text_file(const char *path, char *out, int cap) {
+    int fd = (int)sys_openat(AT_FDCWD, path, 0, 0);
+    if (fd < 0) return 0;
+    char b[128];
+    long n = sys_read(fd, b, sizeof(b) - 1);
+    sys_close(fd);
+    if (n <= 0) return 0;
+    b[n] = 0;
+    int o = 0;
+    for (long i = 0; i < n && o < cap - 1; i++) {
+        char c = b[i];
+        if (c == '\r' || c == '\n' || c == ' ' || c == '\t') break;
+        out[o++] = c;
+    }
+    out[o] = 0;
+    return o;
 }
 
 static void ver(void *p, unsigned n) {
@@ -432,8 +455,18 @@ static int omx_start(void) {
     static unsigned char uri_buf[512];
     for (unsigned i = 0; i < sizeof(uri_buf); i++) uri_buf[i] = 0;
     OMX_PARAM_CONTENTURITYPE *uri = (OMX_PARAM_CONTENTURITYPE *)uri_buf;
-    const char *json = CHAN_JSON;
-    int jl = 0; while (json[jl]) jl++;
+    char chan[96];
+    if (read_text_file(CHAN_PATH, chan, sizeof(chan)) <= 0)
+        natartos_strcpy(chan, CHAN_DEFAULT);
+    NTLOG(chan);
+    static char json[256];
+    const char *pre = "{\"channel_id\":1,\"device\":\"local_mdc\",\"name\":\"";
+    const char *post = "\",\"type\":0}";
+    int jl = 0;
+    for (const char *p = pre; *p; p++) json[jl++] = *p;
+    for (const char *p = chan; *p && jl < 200; p++) json[jl++] = *p;
+    for (const char *p = post; *p && jl < 250; p++) json[jl++] = *p;
+    json[jl] = 0;
     uri->nSize = sizeof(OMX_PARAM_CONTENTURITYPE) + jl;
     uri->nVersion.s.nVersionMajor = 1;
     for (int i = 0; i <= jl; i++) uri->contentURI[i] = (OMX_U8)json[i];
@@ -452,6 +485,12 @@ static int omx_start(void) {
     for (unsigned i = 0; i < sizeof(pd); i++) ((unsigned char *)&pd)[i] = 0;
     ver(&pd, sizeof(pd)); pd.nPortIndex = rd_port;
     OMX_GetParameter(g_rd, OMX_IndexParamPortDefinition, &pd);
+    NTLOG_INT("rd w=", (int)pd.format.video.nFrameWidth);
+    NTLOG_INT("rd h=", (int)pd.format.video.nFrameHeight);
+    NTLOG_INT("rd stride=", (int)pd.format.video.nStride);
+    NTLOG_INT("rd slice=", (int)pd.format.video.nSliceHeight);
+    NTLOG_INT("rd fmt=", (int)pd.format.video.eColorFormat);
+    NTLOG_INT("rd bufsize=", (int)pd.nBufferSize);
     pd.format.video.nFrameWidth = W;
     pd.format.video.nFrameHeight = H;
     pd.format.video.nStride = STRIDE;

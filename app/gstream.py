@@ -360,6 +360,10 @@ class GogglesStream:
                 raise RuntimeError(err)
 
             self._sh("rm -f %s" % MARKER, 10)
+            # The mod supports an optional channel override for experiments;
+            # always clear it so a stale file cannot point the stream at a
+            # dead channel (e.g. the legacy pigeon channel).
+            self._sh("rm -f /data/local/tmp/encstream_chan", 10)
             self._sh("echo %d > /data/local/tmp/encstream_bitrate"
                      % int(self.bitrate), 10)
             self._sh("setprop test.applv.enable 1; setprop test.applv.func.on 1", 10)
