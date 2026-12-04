@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1 — page copy fix (2026-12-04)
+
+- Goggles Stream page/help text now says the PC normalizes to CFR 60 with
+  NVENC (copy fallback) instead of claiming "no re-encode". Behaviour is
+  unchanged from 1.5.0: `n3encstream` at a 60 Mbps target, measured
+  57.9/58.4 Mbps, TCP 5573, CFR 60 fMP4.
+
 ## 1.5.0 — 60 Mbps goggles → PC tunnel (2026-12-04)
 
 - **The Goggles Stream route is rebuilt.** The vendor app-liveview pipe (capped

@@ -6,7 +6,7 @@
             <span class="banner-icon"><svg class="i"><use href="#i-goggles"/></svg></span>
             <div class="min0">
               <h3>Goggles encoder → this PC <span class="badge" data-risk="EXPERIMENTAL">Experimental</span><span class="badge" data-tone="accent">Read-only</span></h3>
-              <p>A second <code>vc8000e</code> encoder is fed from the LCDC writeback through the MDC reader, replacing the vendor pipe's 10 Mbps cap with a 60 Mbps target. The H.264 bitstream is copied into fMP4 with no re-encode. The page only reads the stream and never changes anything on the goggles.</p>
+              <p>A second <code>vc8000e</code> encoder is fed from the LCDC writeback through the MDC reader, replacing the vendor pipe's 10 Mbps cap with a 60 Mbps target. The PC normalizes it to a clean 60 fps with NVENC (copy fallback) and serves fMP4. The page only reads the stream and never changes anything on the goggles.</p>
             </div>
           </div>
         </div>

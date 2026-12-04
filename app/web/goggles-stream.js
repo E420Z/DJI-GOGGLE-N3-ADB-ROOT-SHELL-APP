@@ -249,7 +249,7 @@
 
     if (ff.available === false) {
       note = { tone: "risky", title: "ffmpeg not found",
-        text: "The backend wraps H.264 into fMP4 with ffmpeg (stream copy, no re-encode). Install it or set its path, then press Refresh." +
+        text: "The backend normalizes H.264 to 60 fps with NVENC (copy fallback) and wraps it in fMP4. Install it or set its path, then press Refresh." +
               (ff.path ? " Looked for: " + ff.path : "") };
     }
 
