@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.0 — 60 Mbps goggles → PC tunnel (2026-12-04)
+
+- **The Goggles Stream route is rebuilt.** The vendor app-liveview pipe (capped
+  at 10 Mbps by a read-only `/system` JSON) is replaced by a second `vc8000e`
+  fed from the LCDC writeback. The reader is **tunnelled** into the encoder with
+  `OMX_SetupTunnel`; manual YUV copies crash `processBuffer`.
+- New `mods/h264/encstream.c` / `n3encstream.so`: 60 Mbps port-definition
+  target, `vencMode` 0 (storage), Annex-B on TCP **5573**, SPS/PPS before every
+  IDR, IDR start for each client, 8 MB ring, `encstream.stat`.
+- **Measured with a DJI O4 live feed: 57.9 Mbps** (3 s pull) and **58.4 Mbps**
+  sustained through the app at 1920×1080, **0 drops**. Static UI: 7–13 Mbps.
+- App `app/gstream.py`: deploys `n3encstream`, port 5573, ffmpeg **NVENC CFR
+  60** normalization with wallclock input timestamps (copy fallback), 8 MB
+  `BOX_CAP`, keyframe-aligned HTTP start.
+- Page copy, API, GSTREAM, README and the SDK updated; new
+  `sdk/examples/tunnel_stream/` + `n3_tunnel_stream.h`.
+- Research: `enctunnel.c`, `enctranscode.c` (decoder→encoder proof, 71 Mbps
+  before a `processBuffer` crash). Runtime bitrate `0x06000004` reaches
+  `duss_hal_venc_set_ratectrl` but fails with `0x80001001`; the port definition
+  is the working path.
+- No `/system`, verity, partition, OTP, fuse or RF changes.
+
 ## 1.4.1 — PC display auto-switch (2026-11-28)
 
 - PC → Goggles page: **PC display** card with current mode, **Switch to 1080p**

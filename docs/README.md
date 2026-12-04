@@ -28,12 +28,13 @@ Start with `APP.md` for usage and `ROOT-EXPLOIT.md` for the transport.
 | [VIDEO-OUT.md](VIDEO-OUT.md) | **1080p out to the PC: the goggles already encodes H.264 at 50 fps.** |
 | [PC-TO-GOGGLES.md](PC-TO-GOGGLES.md) | **1080p60 PC → goggles: vc8000d hardware tunnel, `extra_blending` config, planar fallback, H.264 vs H.265.** |
 | [LIVEVIEW-SHARE.md](LIVEVIEW-SHARE.md) | **Share Liveview: property toggle, 60 fps measurement, AOA transport, why PC capture is blocked.** |
-| [GSTREAM.md](GSTREAM.md) | **Goggles -> PC video out: 1080p60 H.264 over TCP, real SPS/PPS, ffmpeg/MSE page, 10 Mbps pipe ceiling.** |
+| [GSTREAM.md](GSTREAM.md) | **Goggles -> PC video out: second vc8000e tunnel, 60 Mbps target, 57.9 Mbps measured, SPS/PPS, ffmpeg/MSE page.** |
 | [RELEASE-v1.2.0.md](RELEASE-v1.2.0.md) | **v1.2.0 release notes: Goggles Stream + RNDIS auto-discovery.** |
 | [RELEASE-v1.2.1.md](RELEASE-v1.2.1.md) | **v1.2.1 release notes: RNDIS adapter detection, APIPA recovery, full-init/multi-nc fallbacks.** |
 | [RELEASE-v1.3.0.md](RELEASE-v1.3.0.md) | **v1.3.0 release notes: deterministic Find N3 (USB VID/PID → RNDIS → port 4444), no LAN fallback, honest failure stages.** |
 | [RELEASE-v1.4.0.md](RELEASE-v1.4.0.md) | **v1.4.0 release notes: 1080p60 PC → goggles hardware tunnel (H.264/H.265), app page, SDK.** |
 | [RELEASE-v1.4.1.md](RELEASE-v1.4.1.md) | **v1.4.1 release notes: PC display auto-switch (1920×1080 before Start, restore on Stop).** |
+| [RELEASE-v1.5.0.md](RELEASE-v1.5.0.md) | **v1.5.0 release notes: 60 Mbps goggles → PC tunnel (57.9 Mbps measured).** |
 | [`../perma-root-exp/README.md`](../perma-root-exp/README.md) | **Perma-root/ADB experiment: `sys_perf` boot hook, root adbd, kill switch, recovery.** |
 | [`../perma-root-exp/STATIC-ANALYSIS.md`](../perma-root-exp/STATIC-ANALYSIS.md) | **Static boot/SELinux/AVB analysis for the perma-root path.** |
 | [`../perma-root-exp/BOOT-ADB.md`](../perma-root-exp/BOOT-ADB.md) | **Boot ADB gate, runtime proof, perma hook, expected output.** |

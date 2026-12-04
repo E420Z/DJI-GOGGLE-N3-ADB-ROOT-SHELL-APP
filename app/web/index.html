@@ -595,7 +595,7 @@
             <span class="banner-icon"><svg class="i"><use href="#i-goggles"/></svg></span>
             <div class="min0">
               <h3>Goggles encoder → this PC <span class="badge" data-risk="EXPERIMENTAL">Experimental</span><span class="badge" data-tone="accent">Read-only</span></h3>
-              <p>This is the goggles' own <code>vc8000e</code> hardware encoder, read by the vendor MDC reader and sent over the USB link on TCP <code>5571</code>. The H.264 bitstream is copied into fMP4 with no re-encode, so what you see is exactly what the goggles produced. The page only reads the stream and never changes anything on the goggles.</p>
+              <p>A second <code>vc8000e</code> encoder is fed from the LCDC writeback through the MDC reader, replacing the vendor pipe's 10 Mbps cap with a 60 Mbps target. The H.264 bitstream is copied into fMP4 with no re-encode. The page only reads the stream and never changes anything on the goggles.</p>
             </div>
           </div>
         </div>
@@ -714,7 +714,7 @@
             <article class="card gs-card">
               <header class="gs-card-head"><span class="label">Link</span></header>
               <dl class="gs-kv">
-                <div><dt>Transport</dt><dd>USB · 192.168.60.2:5571</dd></div>
+                <div><dt>Transport</dt><dd>USB · 192.168.60.2:5573</dd></div>
                 <div><dt>Encoder</dt><dd>vc8000e · H.264 High</dd></div>
                 <div><dt>Codec</dt><dd>avc1.640034 · L5.2</dd></div>
                 <div><dt>Mode</dt><dd>copy (no transcode)</dd></div>

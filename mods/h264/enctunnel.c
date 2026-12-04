@@ -55,6 +55,24 @@ static OMX_BUFFERHEADERTYPE *g_ob[OUT_BUFS];
 static int g_out_n;
 static OMX_U32 g_rd_port;
 static long g_ts;
+static pthread_create_fn g_pcreate;
+#define QN 8
+static OMX_BUFFERHEADERTYPE *volatile g_q[QN];
+static volatile int g_qh, g_qt, g_pace_run;
+
+static void *pacer(void *arg) {
+    (void)arg;
+    while (g_pace_run) {
+        if (g_qh != g_qt && g_enc) {
+            OMX_BUFFERHEADERTYPE *b = g_q[g_qh];
+            g_qh = (g_qh + 1) % QN;
+            OMX_FillThisBuffer(g_enc, b);
+        }
+        struct timespec_t t = { 0, 16666666 };
+        sys_nanosleep(&t, 0);
+    }
+    return 0;
+}
 
 static void ver(void *p, unsigned n) {
     OMX_U32 *u = (OMX_U32 *)p;
@@ -90,16 +108,17 @@ static OMX_ERRORTYPE fill_cb(OMX_HANDLETYPE h, OMX_PTR a, OMX_BUFFERHEADERTYPE *
     (void)a;
     if (b->nFilledLen) {
         g_out_bytes += (long)b->nFilledLen;
-        if (g_out_bytes > OUT_CAP) { g_capped = 1; }
-        else if (!(b->nFlags & OMX_BUFFERFLAG_CODECCONFIG)) {
-            write_all(b->pBuffer + b->nOffset, (long)b->nFilledLen);
-            g_out_frames++;
-        }
-    }
-    if (g_capped) {
-        /* keep draining without writing */
-    } else if (b->nFlags & OMX_BUFFERFLAG_CODECCONFIG) {
         write_all(b->pBuffer + b->nOffset, (long)b->nFilledLen);
+        if (!(b->nFlags & OMX_BUFFERFLAG_CODECCONFIG)) g_out_frames++;
+        if (!(b->nFlags & OMX_BUFFERFLAG_CODECCONFIG) && g_pace_run) {
+            int t = g_qt;
+            int nt = (t + 1) % QN;
+            if (nt != g_qh) {
+                g_q[t] = b;
+                g_qt = nt;
+                return OMX_ErrorNone;   /* returned by the pacer at 60 fps */
+            }
+        }
     }
     OMX_FillThisBuffer(h, b);
     return OMX_ErrorNone;
@@ -115,6 +134,10 @@ static OMX_ERRORTYPE rd_fill(OMX_HANDLETYPE h, OMX_PTR a, OMX_BUFFERHEADERTYPE *
 static OMX_CALLBACKTYPE g_rd_cbs = { ev, empty_cb, rd_fill };
 
 static void teardown(void) {
+    if (g_pace_run) {
+        g_pace_run = 0;
+        struct timespec_t t = { 0, 30000000 }; sys_nanosleep(&t, 0);
+    }
     if (g_rd) {
         g_rd_state = 0;
         OMX_SendCommand(g_rd, OMX_CommandStateSet, OMX_StateIdle, 0);
@@ -126,6 +149,11 @@ static void teardown(void) {
         NTLOG("reader closed");
     }
     if (g_enc) {
+        while (g_qh != g_qt) {
+            OMX_BUFFERHEADERTYPE *b = g_q[g_qh];
+            g_qh = (g_qh + 1) % QN;
+            OMX_FillThisBuffer(g_enc, b);
+        }
         g_enc_state = 0;
         OMX_SendCommand(g_enc, OMX_CommandStateSet, OMX_StateIdle, 0);
         for (int i = 0; i < 150 && !g_enc_state; i++) {
@@ -346,6 +374,11 @@ static void worker(void) {
     NTLOG_INT("rd exec=", g_rd_state);
     for (int i = 0; i < g_out_n; i++) OMX_FillThisBuffer(g_enc, g_ob[i]);
 
+    /* Frame pacing note: returning buffers from a helper thread stalls this
+     * vendor component, and blocking in fill_cb deadlocks it. The graph
+     * therefore runs at the LCDC writeback rate (~120 buffers/s). The PC
+     * side uses -framerate 120. */
+
     NTLOG("capturing (3 s)");
     for (int i = 0; i < 30; i++) { struct timespec_t t={0,100000000}; sys_nanosleep(&t,0); }
     NTLOG_INT("out frames=", (int)g_out_frames);
@@ -357,10 +390,10 @@ static void worker(void) {
 
 int n3enctunnel_start(void *loader_dlsym) {
     g_dlsym = (dlsym_fn)loader_dlsym;
-    pthread_create_fn pc = (pthread_create_fn)g_dlsym(RTLD_DEFAULT, "pthread_create");
-    if (!pc) return 1;
+    g_pcreate = (pthread_create_fn)g_dlsym(RTLD_DEFAULT, "pthread_create");
+    if (!g_pcreate) return 1;
     unsigned long tid;
-    pc(&tid, 0, (void *(*)(void *))worker, 0);
+    g_pcreate(&tid, 0, (void *(*)(void *))worker, 0);
     return 0;
 }
 

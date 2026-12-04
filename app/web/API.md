@@ -127,12 +127,14 @@ gstream_start() -> { ok, message, state, stream_url? }
 gstream_stop()  -> { ok, message, stats }
 ```
 
-`gstream_start` deploys `n3videoout.so` to `/vendor`, restarts the goggles UI
-only if the mod is not already mapped, turns the vendor liveview properties on,
-and connects to TCP 5571. The Python side remuxes with ffmpeg to fragmented MP4
-and serves it on **127.0.0.1:8771** for the page. `gstream_stop` removes the
-marker, clears the properties, and stops ffmpeg. No `/system` writes; see
-[`docs/GSTREAM.md`](../docs/GSTREAM.md).
+`gstream_start` deploys `n3encstream.so` to `/vendor`, restarts the goggles UI
+only if the mod is not already mapped, turns the vendor liveview properties on
+(they create the LCDC writeback channel), and connects to TCP 5573. The mod
+tunnels the LCDC reader into a second vc8000e at a 60 Mbps target and sends
+Annex-B with SPS/PPS before every IDR. The Python side copies with ffmpeg
+(wallclock timestamps) to fragmented MP4 and serves it on **127.0.0.1:8771**
+for the page. `gstream_stop` removes the marker, clears the properties, and
+stops ffmpeg. No `/system` writes; see [`docs/GSTREAM.md`](../docs/GSTREAM.md).
 
 ## Sparrow2 / radio (read-only)
 ```ts

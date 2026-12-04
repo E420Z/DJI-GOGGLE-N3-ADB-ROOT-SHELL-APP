@@ -57,6 +57,14 @@ the exact ports, buffer ownership, codec-config feed, host sender settings and
 failure modes. `n3_hw_tunnel.h` has the constants/helpers. Reference
 implementation: `../mods/h264/h264live.c`.
 
+## Goggles → PC 60 Mbps tunnel
+
+[`examples/tunnel_stream/`](examples/tunnel_stream/) documents the shipped
+Goggles Stream route: the LCDC writeback reader tunnelled into a second
+`vc8000e` at a 60 Mbps target, the vendor `vencMode`/port-definition details,
+SPS/PPS handling, the TCP 5573 protocol and the measured 57.9 Mbps. Constants in
+`n3_tunnel_stream.h`; reference implementation `../mods/h264/encstream.c`.
+
 ## Build
 
 ```

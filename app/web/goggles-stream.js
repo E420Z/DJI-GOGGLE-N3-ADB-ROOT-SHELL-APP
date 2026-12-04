@@ -255,7 +255,7 @@
 
     if (state === "starting") {
       icon = "i-radio"; title = "Connecting…";
-      text = "Waiting for SPS/PPS and the first keyframe from 192.168.60.2:5571.";
+      text = "Waiting for SPS/PPS and the first keyframe from the goggles' 60 Mbps tunnel.";
       status = info.message || "Starting the MDC reader on the goggles…"; tone = "warn";
     } else if (state === "error" || (ff.available === false && state !== "idle")) {
       icon = "i-alert"; title = ff.available === false ? "ffmpeg not found" : "Stream error";

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP/releases/latest"><img src="https://img.shields.io/badge/release-v1.4.1-7c3aed" alt="Release v1.4.1"></a>
+  <a href="https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP/releases/latest"><img src="https://img.shields.io/badge/release-v1.5.0-7c3aed" alt="Release v1.5.0"></a>
   <img src="https://img.shields.io/badge/firmware-0900-0ea5e9" alt="Firmware 0900">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-1f2937" alt="Windows 10 / 11">
   <img src="https://img.shields.io/badge/license-MIT%20%2B%20AGPL-22c55e" alt="MIT + AGPL">
@@ -62,7 +62,7 @@ irreversible.
 | **Connection** | Live USB / root shell / ADB state, **Find N3** (USB VID/PID → RNDIS adapter → port 4444), first-run checklist, ADB enable, UI restart and stock-UI recovery. |
 | **E420Z** | Goggles-side live preview (160×90 … 1920×1080), full-resolution screenshots, GIF recording and quick theme/menu actions. |
 | **PC Stream** | Sends this desktop **into** the goggles over USB (JPEG injection). ~12 fps at 1280×720, ~5 fps at 1080p; frames drop to the newest to keep latency low. |
-| **Goggles Stream** | The opposite direction: the goggles' own **1080p60 H.264** encoder, played on the PC with no re-encode. Telemetry rail and fullscreen. |
+| **Goggles Stream** | The opposite direction: the goggles' LCDC writeback re-encoded by a **second vc8000e** at a 60 Mbps target and normalized to 60 fps on the PC. Telemetry rail and fullscreen. |
 | **Sparrow2** | Read-only radio research: firmware inventory, shipped console/test tools, and the documented limits. No transmit, no IQ. |
 | **Root Shell** | Embedded uid 0 console in `dji_services`, with `/system` writes blocked. |
 | **Mods & UI** | Install/remove `/vendor` mods, themes, custom background, menu apps, and full revert. |
@@ -71,8 +71,10 @@ irreversible.
 
 **Highlights**
 
-- **Goggles → PC:** 1920×1080 at 59–60 fps, H.264 straight from the vc8000e
-  encoder, no transcode. The vendor pipe caps it at **10 Mbps**.
+- **Goggles → PC:** 1920×1080 H.264 from a **second vc8000e** fed by the LCDC
+  writeback. A 60 Mbps target replaces the vendor pipe's
+  **10 Mbps** cap; measured **57.9 Mbps** with a DJI O4 live feed. The PC
+  normalizes to CFR 60 fps (NVENC, copy fallback).
 - **PC → goggles:** 1080p60 H.264/H.265 through the **hardware `vc8000d`
   decoder tunnel** into `extra_blending`; see
   [`docs/PC-TO-GOGGLES.md`](docs/PC-TO-GOGGLES.md).
@@ -190,7 +192,7 @@ More captures and reproduction notes:
 | ADB / files / logs | `adb.exe` from platform-tools |
 | E420Z live preview + screenshots | ADB, plus the `n3live` mod from Mods & UI |
 | PC Stream (desktop → goggles) | ADB **and** the root shell, plus the **Frame injection (PC stream)** mod |
-| Goggles Stream (goggles → PC) | the root shell, the **video-out** mod, and **ffmpeg** on the PC |
+| Goggles Stream (goggles → PC) | the root shell, the **60 Mbps stream** mod, and **ffmpeg** on the PC |
 | Themes / custom background | a local copy of the stock `libew_gls_stock.so` (DJI binary, not in this repo) |
 | E420Z stock row / panel | install the menu mods from Mods & UI |
 
@@ -269,7 +271,7 @@ installed.
 | Mod | Purpose |
 |---|---|
 | `mods/capture` | Safe thread-only dmabuf screenshots; no display detour. |
-| `mods/h264` | `videoout` (goggles → PC H.264), `h264live` (PC → goggles hardware tunnel), `encprobe`, `videc`. |
+| `mods/h264` | `encstream` (goggles → PC 60 Mbps tunnel), `h264live` (PC → goggles hardware tunnel), `enctunnel`/`enctranscode` (research), `videc`. |
 | `mods/n3live` | Live preview source (dmabuf downscale + FIFO). |
 | `mods/n3menu` | Custom in-goggles menu — **experimental/beta**. |
 | `mods/paint` | Minimal overlay proof. |
@@ -318,9 +320,9 @@ build themes; they come from your device/firmware and are not redistributed.
 
 ## Version and firmware
 
-- **Latest release:** [v1.4.1](https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP/releases/tag/v1.4.1)
+- **Latest release:** [v1.5.0](https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP/releases/tag/v1.5.0)
   — 1080p60 **PC → goggles hardware tunnel** + PC display auto-switch.
-- **Release notes:** [`docs/RELEASE-v1.4.1.md`](docs/RELEASE-v1.4.1.md)
+- **Release notes:** [`docs/RELEASE-v1.5.0.md`](docs/RELEASE-v1.5.0.md)
 - **Changelog:** [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
 - **Tested firmware:** **0900 only**. 1.09 is untested; the root payload and
   vendor OMX paths are build-specific. Check your version before writing

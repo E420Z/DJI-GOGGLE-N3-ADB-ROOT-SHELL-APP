@@ -1,10 +1,13 @@
-"""Goggles -> PC video out.
+"""Goggles -> PC high-bitrate video.
 
-Owns the device side (deploy/arm the n3videoout mod), the TCP H.264 feed on
-port 5571, an ffmpeg remux to fragmented MP4, and a loopback HTTP endpoint
-that the Goggles Stream page plays with MSE.
+Owns the device side (deploy/arm n3encstream), the TCP H.264 feed on port
+5573, an ffmpeg remux to fragmented MP4, and a loopback HTTP endpoint that the
+Goggles Stream page plays with MSE.
 
-Device writes are limited to /vendor/n3videoout.so and /data/local/tmp.
+n3encstream tunnels the LCDC writeback reader into a second vc8000e at a
+60 Mbps target (the old vendor pipe is capped at 10 Mbps by /system).
+
+Device writes are limited to /vendor/n3encstream.so and /data/local/tmp.
 """
 from __future__ import annotations
 
@@ -25,16 +28,17 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(APP_DIR)
 
 HOST = "192.168.60.2"
-TCP_PORT = 5571
+TCP_PORT = 5573
 HTTP_PORT = 8771
-MOD_LOCAL = os.path.join(REPO_DIR, "mods", "h264", "n3videoout.so")
-MOD_REMOTE = "/vendor/n3videoout.so"
-MOD_NAME = "n3videoout"
-MARKER = "/data/local/tmp/videoout_on"
-STAT_PATH = "/data/local/tmp/videoout.stat"
+MOD_LOCAL = os.path.join(REPO_DIR, "mods", "h264", "n3encstream.so")
+MOD_REMOTE = "/vendor/n3encstream.so"
+MOD_NAME = "n3encstream"
+MARKER = "/data/local/tmp/encstream_on"
+STAT_PATH = "/data/local/tmp/encstream.stat"
+STREAM_RATE = 120          # the LCDC graph emits ~120 buffers/s (60 Hz x2)
 STREAM_URL = "http://127.0.0.1:%d/stream.mp4" % HTTP_PORT
 
-BOX_CAP = 512 * 1024
+BOX_CAP = 8 * 1024 * 1024
 
 
 def find_ffmpeg() -> str:
@@ -67,11 +71,33 @@ class StreamBuffer:
         self.lock = threading.Condition()
         self.init = b""
         self.segs: list[bytes] = []
+        self.sync: list[bool] = []
         self.total = 0
         self.floor = 0
         self.buf = b""
         self.pending = b""
         self.closed = False
+
+    @staticmethod
+    def _has_idr(seg: bytes) -> bool:
+        """True when the first access unit in the mdat contains an IDR."""
+        k = seg.find(b"mdat")
+        if k < 0:
+            return False
+        q = k + 4
+        for _ in range(6):
+            if q + 5 > len(seg):
+                return False
+            n = struct.unpack(">I", seg[q:q + 4])[0]
+            if n <= 0 or q + 4 + n > len(seg):
+                return False
+            t = seg[q + 4] & 0x1F
+            if t == 5:
+                return True
+            if t not in (6, 7, 8, 9):
+                return False
+            q += 4 + n
+        return False
 
     def feed(self, data: bytes) -> None:
         with self.lock:
@@ -102,9 +128,11 @@ class StreamBuffer:
                         seg = self.pending + box
                         self.pending = b""
                         self.segs.append(seg)
+                        self.sync.append(self._has_idr(seg))
                         self.total += len(seg)
                         while self.total > BOX_CAP and len(self.segs) > 1:
                             self.total -= len(self.segs.pop(0))
+                            self.sync.pop(0)
                             self.floor += 1
                         self.lock.notify_all()
                 elif kind in (b"free", b"skip", b"sidx", b"styp"):
@@ -115,15 +143,16 @@ class StreamBuffer:
     def start(self, timeout: float = 8.0):
         end = time.time() + timeout
         with self.lock:
-            while not (self.init and self.segs) and not self.closed:
+            while not self.closed:
+                if self.init and self.segs:
+                    for i, is_sync in enumerate(self.sync):
+                        if is_sync:
+                            return self.init, self.floor + i
                 left = end - time.time()
                 if left <= 0:
                     return None
                 self.lock.wait(left)
-            if self.closed:
-                return None
-            floor = self.floor
-            return self.init, floor
+            return None
 
     def next_seg(self, cursor: int, timeout: float = 5.0):
         end = time.time() + timeout
@@ -210,6 +239,7 @@ class GogglesStream:
         self.state = "idle"
         self.message = "Idle."
         self.ffmpeg = find_ffmpeg()
+        self.nvenc = self._probe_nvenc() if self.ffmpeg else False
         self.error = ""
         self.buf = StreamBuffer()
         self.httpd = None
@@ -226,6 +256,8 @@ class GogglesStream:
         self.device = {}
         self.last_error = ""
         self._stat_t = 0.0
+        self._dev_t = 0.0
+        self._dev_frames = 0
         self._stop = threading.Event()
         atexit.register(self._on_exit)
 
@@ -264,7 +296,7 @@ class GogglesStream:
             return ""
         if not self.n3.start_ui(log=lambda _m: None,
                                 mods=["/vendor/hook_overlay.so", MOD_REMOTE]):
-            return "The goggles UI did not restart with the video-out mod."
+            return "The goggles UI did not restart with the 60 Mbps encoder."
         # start_ui returns after ~6 s; give the loader and mod a moment to map
         for _ in range(20):
             st = self.n3.ui_state() or {}
@@ -275,12 +307,21 @@ class GogglesStream:
                 if mapped and mapped != "0":
                     return ""
             time.sleep(0.5)
-        return "The video-out mod did not load into the goggles UI."
+        return "The 60 Mbps encoder did not load into the goggles UI."
 
     def _read_device(self) -> None:
         out = self._sh("cat %s 2>/dev/null" % STAT_PATH, 8)
         vals = dict(re.findall(r"(\w+)=(-?\d+)", out or ""))
         if vals:
+            now = time.time()
+            frames = int(vals.get("frames", 0))
+            if self._dev_t and frames >= self._dev_frames:
+                dt = now - self._dev_t
+                if dt > 0:
+                    self.fps = (frames - self._dev_frames) / dt
+            self._dev_t = now
+            self._dev_frames = frames
+            self.frames = frames
             self.device = {k: int(v) for k, v in vals.items()}
             self.dropped = int(vals.get("dropped", self.dropped))
 
@@ -317,7 +358,7 @@ class GogglesStream:
 
             self._sh("rm -f %s" % MARKER, 10)
             self._sh("setprop test.applv.enable 1; setprop test.applv.func.on 1", 10)
-            time.sleep(0.8)
+            time.sleep(1.8)
             self._sh("touch %s" % MARKER, 10)
 
             sock = None
@@ -345,7 +386,8 @@ class GogglesStream:
                 self.threads.append(t)
 
             self.state = "live"
-            self.message = "Live: 1080p60 H.264 over USB."
+            self.message = ("Live: 1080p high-bitrate H.264 (60 Mbps target, "
+                            "~%d fps over USB)." % STREAM_RATE)
             self.last_error = ""
             return {"ok": True, "message": self.message, "state": self.state,
                     "stream_url": STREAM_URL}
@@ -401,29 +443,56 @@ class GogglesStream:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     # ----------------------------------------------------------------- ffmpeg
+    def _probe_nvenc(self) -> bool:
+        try:
+            out = subprocess.run(
+                [self.ffmpeg, "-hide_banner", "-encoders"],
+                capture_output=True, text=True, timeout=15,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                if sys.platform == "win32" else 0)
+            return "h264_nvenc" in (out.stdout or "")
+        except Exception:  # noqa: BLE001
+            return False
+
     def _start_ffmpeg(self) -> None:
-        cmd = [
-            self.ffmpeg, "-hide_banner", "-loglevel", "error",
-            "-fflags", "nobuffer", "-flags", "low_delay",
-            "-probesize", "32", "-analyzeduration", "0",
-            "-framerate", "60", "-f", "h264", "-i", "pipe:0",
-            "-c", "copy",
-            "-movflags", "+frag_every_frame+empty_moov+default_base_moof",
-            "-flush_packets", "1",
-            "-f", "mp4", "pipe:1",
-        ]
         flags = 0
         if sys.platform == "win32":
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        common_in = [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-fflags", "nobuffer+genpts", "-flags", "low_delay",
+            "-use_wallclock_as_timestamps", "1",
+            "-probesize", "32", "-analyzeduration", "0",
+            "-f", "h264", "-i", "pipe:0",
+        ]
+        if self.nvenc:
+            # Normalize the 60/120-buffer graph to a clean CFR 60 fps stream
+            # with monotonic timestamps, and keep the high bitrate.
+            cmd = common_in + [
+                "-vf", "fps=60,format=nv12",
+                "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull",
+                "-rc", "vbr", "-b:v", "50M", "-maxrate", "60M",
+                "-bufsize", "60M", "-g", "60", "-bf", "0",
+                "-zerolatency", "1",
+                "-movflags", "+frag_every_frame+empty_moov+default_base_moof",
+                "-flush_packets", "1",
+                "-f", "mp4", "pipe:1",
+            ]
+        else:
+            cmd = common_in + [
+                "-c", "copy",
+                "-movflags", "+frag_every_frame+empty_moov+default_base_moof",
+                "-flush_packets", "1",
+                "-f", "mp4", "pipe:1",
+            ]
         self.proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, bufsize=0, creationflags=flags)
 
     # ----------------------------------------------------------------- reader
     def _tcp_loop(self) -> None:
-        carry = b""
         last_t = time.time()
-        last_bytes = last_frames = 0
+        last_bytes = 0
         buf = bytearray(262144)
         while not self._stop.is_set():
             try:
@@ -438,9 +507,6 @@ class GogglesStream:
                 return
             chunk = bytes(buf[:n])
             self.bytes += n
-            probe = carry + chunk
-            self.frames += probe.count(b"\x00\x00\x01\x09")
-            carry = probe[-3:]
             proc = self.proc
             if proc is not None and proc.stdin is not None:
                 try:
@@ -453,9 +519,8 @@ class GogglesStream:
             now = time.time()
             if now - last_t >= 1.0:
                 dt = now - last_t
-                self.fps = (self.frames - last_frames) / dt
                 self.kbps = (self.bytes - last_bytes) * 8.0 / 1000.0 / dt
-                last_t, last_bytes, last_frames = now, self.bytes, self.frames
+                last_t, last_bytes = now, self.bytes
                 if now - self._stat_t >= 2.0:
                     self._stat_t = now
                     self._read_device()
