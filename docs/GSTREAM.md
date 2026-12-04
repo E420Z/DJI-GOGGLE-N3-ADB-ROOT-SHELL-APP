@@ -114,6 +114,33 @@ the 60 Mbps second encoder, stop the goggles' internal recording/instant
 replay (or reboot with it disabled); otherwise use the OSD stream or the
 passive C5 USB tap.
 
+## Direct-VENC whole-screen mode (experimental)
+
+`N3_GSTREAM_MODE=lcd` (or `gstream_set_mode("lcd")`) switches to a different
+device path that does not open an OMX encoder at all:
+
+```
+zv900_liveview_lcdc_chn -> n3lcdcfeed (OMX reader) -> lcdc.fifo
+  -> /system/bin/e3t_venc_test (own /dev/venc core, 60 Mbps)
+  -> lcdc_out.fifo -> busybox nc -l -p 5573 -> PC
+```
+
+The vendor tool takes YUV420SP at **stride 2048**, 1920x1080, 60 Mbps, and
+writes Annex-B H.264. Because it uses the separate `/dev/venc*` devices, it
+runs while Graph1 keeps encoding the same writeback: **no
+`VC8000EVideoEnc::processBuffer` crash**, and the whole composited screen
+(OSD included) is in the stream.
+
+Known limit: with Graph1 still running, the two encoders share the video
+pipeline and the direct VENC measured only **~13 fps** (Graph1 dropped to
+~16-20 fps). The mode is therefore not the default yet; it needs Graph1
+stopped (or a hardware tap) to reach 60 fps. Input FIFO, output FIFO, TCP and
+the 60 Mbps H.264 output are proven on firmware 0900.
+
+The feeder source is `mods/h264/lcdcfeed.c`; build it with
+`sdk/build.ps1 -Src ..\mods\h264\lcdcfeed.c -Out ..\mods\h264\n3lcdcfeed.so`.
+It writes only `/vendor/n3lcdcfeed.so` and `/data/local/tmp`.
+
 ## Measured
 
 Live O4 feed, 3 s module pull:
@@ -200,7 +227,8 @@ LCDC writeback -> OMX.dji.video_reader.mdc -> vc8000e (bitRate 10000000)
 | Symptom | Cause / fix |
 |---|---|
 | “No listener on 5573” | The mod is not in the UI or the graph failed. Press Start again (it restarts the UI), or check `grep n3encstream /proc/$(pidof dji_glasses_patched)/maps`. |
-| “internal recorder/encoder is running” | The goggles' always-on recorder/background encoder owns the vc8000e. Turn off recording/instant replay in the goggles, then Start. The second 60 Mbps encoder cannot coexist with it. |
+| "internal recorder/encoder is running" | The goggles' always-on recorder/background encoder owns the vc8000e. Turn off recording/instant replay in the goggles, then Start. The second 60 Mbps encoder cannot coexist with it. |
+| Direct-VENC mode runs at ~13 fps | Graph1 keeps encoding the same LCDC writeback, so both encoders share the pipeline. Stop the goggles' background recorder, or use the C5 hardware tap. |
 | “ffmpeg was not found” | Install ffmpeg or set `FFMPEG`. |
 | Black video | The stream starts on an IDR. With no live feed the LCDC channel is black by design. |
 | Video freezes, stats stop | The USB link dropped; press Stop then Start. Props are reset on stop. |

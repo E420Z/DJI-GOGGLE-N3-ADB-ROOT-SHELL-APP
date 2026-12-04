@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import atexit
 import glob
+import json
 import os
 import re
 import shutil
@@ -38,6 +39,22 @@ MARKER = "/data/local/tmp/encstream_on"
 STAT_PATH = "/data/local/tmp/encstream.stat"
 STREAM_RATE = 120          # the LCDC graph emits ~120 buffers/s (60 Hz x2)
 STREAM_URL = "http://127.0.0.1:%d/stream.mp4" % HTTP_PORT
+
+# Direct-VENC mode: the feeder mod reads the LCDC writeback into a FIFO, the
+# vendor tool encodes it on its own /dev/venc core, and busybox nc serves the
+# resulting H.264 on the same TCP port. It does not open an OMX encoder, so it
+# can coexist with the goggles' background Graph1 recorder.
+LCD_MOD_LOCAL = os.path.join(REPO_DIR, "mods", "h264", "n3lcdcfeed.so")
+LCD_MOD_REMOTE = "/vendor/n3lcdcfeed.so"
+LCD_MOD_NAME = "n3lcdcfeed"
+LCD_MARKER = "/data/local/tmp/lcdcfeed_on"
+LCD_STAT = "/data/local/tmp/lcdcfeed.stat"
+LCD_IN_FIFO = "/data/local/tmp/lcdc.fifo"
+LCD_OUT_FIFO = "/data/local/tmp/lcdc_out.fifo"
+LCD_JSON = "/data/local/tmp/lcdc.json"
+LCD_LOG = "/data/local/tmp/lcdc.log"
+LCD_TOTAL = 216000         # 60 minutes at 60 fps, then the tool exits cleanly
+MODE = os.environ.get("N3_GSTREAM_MODE", "omx").strip().lower()
 
 BOX_CAP = 8 * 1024 * 1024
 
@@ -232,8 +249,10 @@ class _Server(ThreadingHTTPServer):
 
 
 class GogglesStream:
-    def __init__(self, n3ctl) -> None:
+    def __init__(self, n3ctl, mode: str | None = None) -> None:
         self.n3 = n3ctl
+        want = (mode or MODE or "omx").strip().lower()
+        self.mode = want if want in ("omx", "lcd") else "omx"
         self.lock = threading.RLock()
         self.state = "idle"
         self.message = "Idle."
@@ -277,28 +296,28 @@ class GogglesStream:
         except Exception as exc:  # noqa: BLE001
             return "ERR %s" % exc
 
-    def _deploy(self) -> str:
-        if not os.path.exists(MOD_LOCAL):
-            return "missing %s" % MOD_LOCAL
-        remote = self._sh("stat -c %%s %s 2>/dev/null" % MOD_REMOTE, 10).strip()
-        if remote.isdigit() and int(remote) == os.path.getsize(MOD_LOCAL):
+    def _deploy(self, local: str, remote: str) -> str:
+        if not os.path.exists(local):
+            return "missing %s" % local
+        have = self._sh("stat -c %%s %s 2>/dev/null" % remote, 10).strip()
+        if have.isdigit() and int(have) == os.path.getsize(local):
             return ""
         self._sh("mount -o remount,rw /vendor", 20)
         try:
-            self.n3.push_file(MOD_LOCAL, MOD_REMOTE)
+            self.n3.push_file(local, remote)
         finally:
             self._sh("sync; mount -o remount,ro /vendor", 20)
-        self._sh("chmod 755 %s" % MOD_REMOTE, 10)
+        self._sh("chmod 755 %s" % remote, 10)
         return ""
 
-    def _ensure_ui(self) -> str:
+    def _ensure_ui(self, mod_name: str, mod_remote: str) -> str:
         st = self.n3.ui_state() or {}
         pid = st.get("pid")
-        mapped = self._sh("grep -c %s /proc/%s/maps 2>/dev/null" % (MOD_NAME, pid), 10).strip()
+        mapped = self._sh("grep -c %s /proc/%s/maps 2>/dev/null" % (mod_name, pid), 10).strip()
         if pid and mapped and mapped != "0":
             return ""
         if not self.n3.start_ui(log=lambda _m: None,
-                                mods=["/vendor/hook_overlay.so", MOD_REMOTE]):
+                                mods=["/vendor/hook_overlay.so", mod_remote]):
             return "The goggles UI did not restart with the 60 Mbps encoder."
         # start_ui returns after ~6 s; give the loader and mod a moment to map
         for _ in range(20):
@@ -306,14 +325,15 @@ class GogglesStream:
             pid = st.get("pid")
             if pid:
                 mapped = self._sh(
-                    "grep -c %s /proc/%s/maps 2>/dev/null" % (MOD_NAME, pid), 8).strip()
+                    "grep -c %s /proc/%s/maps 2>/dev/null" % (mod_name, pid), 8).strip()
                 if mapped and mapped != "0":
                     return ""
             time.sleep(0.5)
         return "The 60 Mbps encoder did not load into the goggles UI."
 
     def _read_device(self) -> None:
-        out = self._sh("cat %s 2>/dev/null" % STAT_PATH, 8)
+        path = LCD_STAT if self.mode == "lcd" else STAT_PATH
+        out = self._sh("cat %s 2>/dev/null" % path, 8)
         vals = dict(re.findall(r"(\w+)=(-?\d+)", out or ""))
         if vals:
             now = time.time()
@@ -349,6 +369,124 @@ class GogglesStream:
         b = count()
         return b > a
 
+    def _connect(self) -> socket.socket | None:
+        for _ in range(60):
+            try:
+                return socket.create_connection((HOST, TCP_PORT), timeout=2)
+            except OSError:
+                time.sleep(0.5)
+        return None
+
+    def _start_omx(self) -> socket.socket:
+        # The goggles' always-on recorder/background encoder (Graph1) owns the
+        # vc8000e. Starting a second OMX encoder alongside it crashes the UI in
+        # VC8000EVideoEnc::processBuffer. Detect it and refuse rather than
+        # taking the headset down.
+        if self._vendor_encoder_busy():
+            raise RuntimeError(
+                "The goggles' internal recorder/encoder is running "
+                "(Graph1 vc8000e). Turn off recording/instant replay in "
+                "the goggles, then Start again. The second 60 Mbps encoder "
+                "cannot run at the same time as the internal recorder.")
+        err = self._deploy(MOD_LOCAL, MOD_REMOTE)
+        if err:
+            raise RuntimeError(err)
+        err = self._ensure_ui(MOD_NAME, MOD_REMOTE)
+        if err:
+            raise RuntimeError(err)
+
+        self._sh("rm -f %s" % MARKER, 10)
+        # A crashed UI can leave the instance lock behind, which makes the
+        # next Start exit as a duplicate. Clear it before restarting.
+        self._sh("rm -f /data/local/tmp/encstream_lock", 10)
+        # The mod supports an optional channel override for experiments;
+        # always clear it so a stale file cannot point the stream at a
+        # dead channel (e.g. the legacy pigeon channel).
+        self._sh("rm -f /data/local/tmp/encstream_chan", 10)
+        self._sh("echo %d > /data/local/tmp/encstream_bitrate"
+                 % int(self.bitrate), 10)
+        self._sh("setprop test.applv.enable 1; setprop test.applv.func.on 1", 10)
+        time.sleep(1.8)
+        self._sh("touch %s" % MARKER, 10)
+
+        sock = self._connect()
+        if sock is None:
+            raise RuntimeError("No listener on %s:%d (mod did not arm)." % (HOST, TCP_PORT))
+        return sock
+
+    def _start_lcd(self) -> socket.socket:
+        """Whole-screen direct-VENC path.
+
+        LCDC writeback -> feeder FIFO -> e3t_venc_test -> H.264 FIFO -> nc.
+        The vendor tool uses its own /dev/venc core, so no OMX encoder is
+        opened and the background Graph1 recorder cannot crash the UI.
+        """
+        err = self._deploy(LCD_MOD_LOCAL, LCD_MOD_REMOTE)
+        if err:
+            raise RuntimeError(err)
+        err = self._ensure_ui(LCD_MOD_NAME, LCD_MOD_REMOTE)
+        if err:
+            raise RuntimeError(err)
+
+        self._sh("rm -f %s %s %s %s %s %s" % (
+            LCD_MARKER, LCD_STAT, LCD_LOG, LCD_JSON, LCD_IN_FIFO, LCD_OUT_FIFO), 10)
+        self._sh("pkill -f e3t_venc_test; pkill -f \"nc -l -p %d\"" % TCP_PORT, 10)
+
+        cfg = {"venc": {"instance_active_num": 1, "instances": [{
+            "total_enc": LCD_TOTAL,
+            "input_width": 1920, "input_height": 1080,
+            "input_stride": 2048, "input_pix_fmt": "NV12",
+            "frame_rate": 60, "idr_interval": 60,
+            "bitrate": int(self.bitrate),
+            "codec_type": "h264", "enc_mode": "storage",
+            "config_num": 1, "hw_core_num": 2,
+            "hw_core_set_by_user": 0, "sync": 1,
+            "fps_ctrl": 0, "preload_num": 0,
+            "in_file": LCD_IN_FIFO, "out_file": LCD_OUT_FIFO,
+        }]}}
+        self._sh("cat > %s <<'EOF'\n%s\nEOF" % (LCD_JSON, json.dumps(cfg)), 15)
+        self._sh("mkfifo %s %s" % (LCD_IN_FIFO, LCD_OUT_FIFO), 10)
+        self._sh("(setsid /system/xbin/busybox nc -l -p %d < %s "
+                 ">/dev/null 2>&1 &); echo ok" % (TCP_PORT, LCD_OUT_FIFO), 10)
+        # The encoder blocks on the input FIFO until the feeder arms, so start
+        # it before touching the marker.
+        self._sh("(setsid /system/bin/e3t_venc_test %s > %s 2>&1 &); echo ok"
+                 % (LCD_JSON, LCD_LOG), 10)
+        time.sleep(0.5)
+        self._sh("touch %s" % LCD_MARKER, 10)
+
+        sock = self._connect()
+        if sock is None:
+            log = self._sh("tail -8 %s 2>/dev/null" % LCD_LOG, 10).strip()
+            raise RuntimeError("No listener on %s:%d (direct VENC did not arm).%s"
+                               % (HOST, TCP_PORT, (" " + log) if log else ""))
+        self.sock = sock
+
+        # Confirm the feeder actually opened the LCDC channel.
+        for _ in range(20):
+            out = self._sh("cat %s 2>/dev/null" % LCD_STAT, 8)
+            m = re.search(r"frames=(\d+)", out or "")
+            if m and int(m.group(1)) > 0:
+                return sock
+            time.sleep(0.25)
+        tail = self._sh("tail -8 %s 2>/dev/null" % LCD_LOG, 10).strip()
+        raise RuntimeError("The direct VENC started but no LCDC frames arrived.%s"
+                           % ((" " + tail) if tail else ""))
+
+    def _start_pipeline(self, sock: socket.socket) -> None:
+        self.sock = sock
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        self._start_http()
+        self._start_ffmpeg()
+        self._stop.clear()
+        for fn in (self._tcp_loop, self._mp4_loop, self._log_loop):
+            t = threading.Thread(target=fn, daemon=True)
+            t.start()
+            self.threads.append(t)
+
     def start(self) -> dict:
         with self.lock:
             if self.state in ("starting", "live"):
@@ -372,66 +510,21 @@ class GogglesStream:
             if not self.n3.is_root() and not self.n3.start_root(log=lambda _m: None):
                 raise RuntimeError("Start the root shell first (Connection page).")
 
-            # The goggles' always-on recorder/background encoder (Graph1) owns
-            # the vc8000e. Starting a second encoder alongside it crashes the
-            # UI in VC8000EVideoEnc::processBuffer. Detect it and refuse rather
-            # than taking the headset down.
-            if self._vendor_encoder_busy():
-                raise RuntimeError(
-                    "The goggles' internal recorder/encoder is running "
-                    "(Graph1 vc8000e). Turn off recording/instant replay in "
-                    "the goggles, then Start again. The second 60 Mbps encoder "
-                    "cannot run at the same time as the internal recorder.")
+            if self.mode == "lcd":
+                sock = self._start_lcd()
+            else:
+                sock = self._start_omx()
 
-            err = self._deploy()
-            if err:
-                raise RuntimeError(err)
-            err = self._ensure_ui()
-            if err:
-                raise RuntimeError(err)
-
-            self._sh("rm -f %s" % MARKER, 10)
-            # A crashed UI can leave the instance lock behind, which makes the
-            # next Start exit as a duplicate. Clear it before restarting.
-            self._sh("rm -f /data/local/tmp/encstream_lock", 10)
-            # The mod supports an optional channel override for experiments;
-            # always clear it so a stale file cannot point the stream at a
-            # dead channel (e.g. the legacy pigeon channel).
-            self._sh("rm -f /data/local/tmp/encstream_chan", 10)
-            self._sh("echo %d > /data/local/tmp/encstream_bitrate"
-                     % int(self.bitrate), 10)
-            self._sh("setprop test.applv.enable 1; setprop test.applv.func.on 1", 10)
-            time.sleep(1.8)
-            self._sh("touch %s" % MARKER, 10)
-
-            sock = None
-            for _ in range(60):
-                try:
-                    sock = socket.create_connection((HOST, TCP_PORT), timeout=2)
-                    break
-                except OSError:
-                    time.sleep(0.5)
-            if sock is None:
-                raise RuntimeError("No listener on %s:%d (mod did not arm)." % (HOST, TCP_PORT))
-            self.sock = sock
-            try:
-                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            except OSError:
-                pass
-
-            self._start_http()
-            self._start_ffmpeg()
-
-            self._stop.clear()
-            for fn in (self._tcp_loop, self._mp4_loop, self._log_loop):
-                t = threading.Thread(target=fn, daemon=True)
-                t.start()
-                self.threads.append(t)
+            self._start_pipeline(sock)
 
             self.state = "live"
-            self.message = ("Live: 1080p high-bitrate H.264 (%d Mbps target, "
-                            "~%d fps over USB)." % (self.bitrate // 1_000_000,
-                                                    STREAM_RATE))
+            if self.mode == "lcd":
+                self.message = ("Live: whole-screen 1080p H.264 from the direct "
+                                "VENC (%d Mbps target)." % (self.bitrate // 1_000_000))
+            else:
+                self.message = ("Live: 1080p high-bitrate H.264 (%d Mbps target, "
+                                "~%d fps over USB)." % (self.bitrate // 1_000_000,
+                                                        STREAM_RATE))
             self.last_error = ""
             return {"ok": True, "message": self.message, "state": self.state,
                     "stream_url": STREAM_URL}
@@ -457,6 +550,10 @@ class GogglesStream:
             self._sh("rm -f %s /data/local/tmp/encstream_lock "
                      "/data/local/tmp/encstream_chan" % MARKER, 10)
             self._sh("setprop test.applv.func.on 0; setprop test.applv.enable 0", 10)
+            if self.mode == "lcd":
+                self._sh("rm -f %s" % LCD_MARKER, 10)
+                self._sh("pkill -f e3t_venc_test", 10)
+                self._sh("pkill -f \"nc -l -p %d\"" % TCP_PORT, 10)
         except Exception:  # noqa: BLE001
             pass
         self._finish_record()
@@ -676,6 +773,20 @@ class GogglesStream:
                 "bitrate": self.bitrate, "bitrate_mbps": mbps,
                 "restart": live}
 
+    def set_mode(self, mode: str) -> dict:
+        want = (mode or "").strip().lower()
+        if want not in ("omx", "lcd"):
+            return {"ok": False, "mode": self.mode,
+                    "message": "Unknown stream mode: %s" % (mode or "")}
+        with self.lock:
+            if self.state == "live":
+                return {"ok": False, "mode": self.mode,
+                        "message": "Stop the stream before changing mode."}
+            self.mode = want
+        label = "whole-screen direct VENC" if want == "lcd" else "second vc8000e"
+        return {"ok": True, "mode": want,
+                "message": "Stream mode: %s." % label}
+
     def _stats(self) -> dict:
         return {
             "fps": round(self.fps, 1),
@@ -696,7 +807,7 @@ class GogglesStream:
         dev = {
             "mod": bool(self.device),
             "fills": self.device.get("frames", 0),
-            "sent": self.device.get("sent", 0),
+            "sent": self.device.get("sent", self.device.get("bytes", 0)),
             "drops": self.device.get("dropped", 0),
             "props": self.state == "live",
         }
@@ -704,6 +815,7 @@ class GogglesStream:
             "ok": self.state != "error",
             "state": self.state,
             "message": self.message,
+            "mode": self.mode,
             "stream_url": STREAM_URL if self.state == "live" else "",
             "stats": self._stats(),
             "device": dev,

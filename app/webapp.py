@@ -480,6 +480,9 @@ class Api:
     def gstream_set_bitrate(self, mbps: int = 40) -> dict:
         return self._gs().set_bitrate(mbps)
 
+    def gstream_set_mode(self, mode: str = "omx") -> dict:
+        return self._gs().set_mode(mode)
+
     # -------------------------------------------------------------- sparrow2
     S2_DIR = "/data/local/tmp/s2cap"
     S2_SH = "/data/local/tmp/s2cap.sh"
