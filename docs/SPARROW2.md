@@ -4,6 +4,10 @@ Status: **research complete for the on-device software surface.** No exposed
 IQ / ADC / raw-sample API was found. This document records exactly what was
 tested, what was ruled out, and what remains (hardware / PC-fixture routes).
 
+**Update 2026-12-04:** a separate **factory-mode / sysmode event** gate was
+mapped (`§13`). It is not the same as the earlier `/data/dji/cfg/in_factory`
+attempt (`§6`), which did not work. Native analog is still **not confirmed**.
+
 Date: 2026-11-25. Owner's device. Bench-only, receive-only research.
 
 > **Safety:** no `/system` writes, no dm-verity/partition changes, no OTP/RPMB/
@@ -370,3 +374,77 @@ named in any config or binary.
   - `probe_n3_sparrow_diag.py`, `probe_n3_dump.py`, `probe_n3_engpc*.py`
   - `probe_n3_bulk_console.py` (custom `-J` bulk-route console probe)
   - `analyze_sdrs_cfg.py` (offline channel/route analysis)
+
+---
+
+## 13. 2026-12-04 — factory-mode / sysmode event gate (new)
+
+The earlier §6 attempt was only the userdata flag `/data/dji/cfg/in_factory`
+plus a `dji_amt` restart. It did **not** enter factory mode and did not unlock
+`sdr_shell`. This section records a different path found later.
+
+### What works
+
+- Radio transport from the root shell:
+  `dji_mb_ctrl -S test -R diag -o 1000000 -g 14 -t 0 -s 9 -c 0x55 00640005...`
+  link test returns `00`; board id `-c 0x2c 544D190500000000` returns
+  `54 4d 1a 05 ... "Sparrow"`.
+- The `0x18` console payload still returns `-1002`; it is factory-gated.
+- `duss_shell` is a shipped DUSS **event** sender:
+  `duss_shell [cfg] msg_send target_machine=... host_id=... cmd_set=...
+   cmd_id=... s r data=... count=...`
+  `duss_shell dump` lists routes; `capture --list` is available.
+- A `duss_shell` event to AMT (`host 0x1c02`) with `cmd_set=0x8 cmd_id=0x1`
+  and data `80 0a ...` reached the AMT service (`peer_host 0x1c02`) and got a
+  one-byte rejection; no factory log. The tool defaults to source host
+  `0x1c01` because it cannot save its config.
+
+### `dji_amt` factory handler (0900 binary)
+
+- Factory handler at **`0xe150`**: expects a 20-byte event header and payload
+  **`80 0a` + text command**.
+- Commands include `start_factory`, `start_factory_oneshot`, `stop_factory`.
+- `factory_mode_notify_subnode` at **`0xdb40`** builds
+  `44 ... <cmd> ... 40 ... <seq> <len>` and sends `80 0a <command>` via
+  `duss_event_send_sync`; the caller at `0xdd20` sets the notify id to
+  `0x801` and payload `80 0a start_factory`.
+
+### The sysmode scene
+
+`/system/etc/dji.json` → `process/dji_sys/sysmode/scene_config` contains:
+
+```
+event: none, start_factory, stop_factory, normal_charger, start_charger,
+       start_video, stop_video, start_play, stop_play, start_sdr, stop_sdr
+scene "factory": event start_factory, action P3, lpc_client ["0x1C07","0"]
+scene "sdr":     event start_sdr,     action P3, lpc_client ["0x1C07","0"]
+```
+
+This is the **sysmode factory scene**, separate from the old §6 file flag.
+`start_factory` switches the media workmode via `lpc_client 0x1C07`.
+
+### What is blocked
+
+- `/proc/<pid>/mem` for `dji_amt` is denied, so the runtime AMT command table
+  (BSS at `0x18e44`, count at `0x18c40`) cannot be read directly yet.
+- The AMT command table is built at runtime by `duss_sketch_initialize` from
+  `/system/etc/dji.json`; no `duss_sketch_json_root` key is exposed in the
+  shipped JSON.
+- `duss_shell` cannot save its config (`/data/dji` create/load fails), so it
+  defaults to host `0x1c01`. Setting a PC/test source host is still open.
+
+### Safety
+
+- No firmware writes, no RF tuning, no OTP/secure-debug.
+- Factory mode (if reached) is reversible with `stop_factory`, removing the
+  flags, or a reboot. The old §6 recovery still applies.
+
+### Next
+
+1. Send `80 0a start_factory` to the sysmode/AMT subnode (`0x0801`/`0x0800`)
+   or find the correct AMT event msg_id; verify `/data/sysmode_factory` and
+   the radio SDRUART line `factory_mode=1`.
+2. If factory mode comes up, retry `sdr_shell`/`0x18` and enumerate
+   `local_cmd` (e.g. `0x8018 capture`) for an RX/analog/IQ command.
+3. If `/proc/mem` stays blocked, use `/dev/fmem` + `/proc/<pid>/pagemap`
+   (read-only) to dump the AMT table.
