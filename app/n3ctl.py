@@ -627,9 +627,21 @@ def push_file(local: str, remote: str, log=_noop, port: int = RCV_PORT) -> bool:
         raise RuntimeError("root shell is not running")
     size = os.path.getsize(local)
     log("Pushing %s (%d bytes)..." % (os.path.basename(local), size))
+    # Same busybox/toybox fallback spawn_shell.py's SHELL_CMD already uses:
+    # /system/xbin/busybox is 0900-only; later firmware may only have
+    # /system/bin/busybox or toybox, and a missing binary here silently
+    # does nothing (stderr suppressed), leaving the receiver port closed
+    # with no error until the connect attempt below refuses.
     run_root(
-        "(setsid /system/xbin/busybox nc -l -p %d > %s 2>/dev/null </dev/null &); echo started"
-        % (port, remote),
+        "FOUND=; "
+        "for b in /system/xbin/busybox /system/bin/busybox; do "
+        "[ -x \"$b\" ] && (setsid \"$b\" nc -l -p %d > %s 2>/dev/null </dev/null &) "
+        "&& FOUND=1 && break; "
+        "done; "
+        "[ -z \"$FOUND\" ] && [ -x /system/bin/toybox ] && "
+        "(setsid /system/bin/toybox nc -l -p %d > %s 2>/dev/null </dev/null &); "
+        "echo started"
+        % (port, remote, port, remote),
         timeout=5,
         retries=2,
     )
