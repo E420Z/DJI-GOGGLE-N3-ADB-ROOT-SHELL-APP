@@ -89,7 +89,7 @@ def _ps(cmd: str, timeout: float = 8.0):
     try:
         r = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd],
-            capture_output=True, text=True, timeout=timeout)
+            capture_output=True, text=True, errors="replace", timeout=timeout)
         return (r.stdout or "").strip(), (r.stderr or "").strip()
     except Exception as exc:  # noqa: BLE001
         return "", str(exc)
