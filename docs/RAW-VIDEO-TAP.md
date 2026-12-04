@@ -9,9 +9,10 @@ The probe was read-only: `ls`, `cat`, `getprop`, `readlink`, `/proc` fd
 inspection and `dmesg`. Nothing was claimed, reconfigured or written.
 
 **Verdict: on this firmware there is no passive userspace tap of the clean
-video.** The only shipped, stable stream is the composited LCDC writeback
-(OSD included). Clean footage is available from the air unit's own recording,
-or by an external USB analyzer on the internal C5 link.
+video, and the custom `wlvdec` software pipeline is blocked by a vendor
+component crash.** The only shipped, stable stream is the composited LCDC
+writeback (OSD included). Clean footage is available from the air unit's own
+recording, or by an external USB analyzer on the internal C5 link.
 
 ## Tap points
 
@@ -115,7 +116,57 @@ The channel name is a leftover; the node is not fed on N3. Do not point the
 stream at it. The actual N3 clean source is `wlvdec` on C5 interface 3, which
 the media server claims exclusively.
 
-## 4. Why there is no passive userspace tap
+## 4. Second `wlvdec` reader / custom pipeline — blocked (vendor crash)
+
+The only software route to clean 1080p with the OSD intact was to take over
+the C5 reader (`OMX.dji.video_reader.wlvdec`) and feed both the display and a
+second encoder. The prerequisite is a second reader alongside the media
+server. We tested it on the bench (O4 unplugged, 2026-12-04):
+
+- `OMX_GetHandle` for `wlvdec` **succeeded**; URI and the 1920×1080 /
+  stride 2048 / YUV420SP port definition were accepted; buffers allocated.
+- On the **Idle** transition the vendor component crashed the UI process:
+
+```
+Fatal signal 11 (SIGSEGV), fault addr 0x0
+Abort message: 'Can't get mb_channel, the rmlsync channel attr is not enabled'
+#02 wl_prot_vdec_create+1600
+#03 init_wl_ctx+436
+#04 duss_wl_create_channel+348
+#05 dji::WlVdecSource::init()+176
+```
+
+The component needs the vendor **`rmlsync` / `mb_channel`** context that the
+media server sets up; a normal UI/mod process does not have it. Starting it
+crashes the UI (recoverable by restarting the stock UI). Consequences:
+
+- A second reader is **not possible**.
+- A custom pipeline would need vendor-internal `rmlsync` state or code
+  injection into the media server — out of scope and unsafe.
+- **Do not run the probe.** The source is kept only as evidence:
+  [`research/wlvprobe.c`](research/wlvprobe.c).
+
+Verdict: the clean-1080p software route is blocked on this firmware. Use the
+passive C5 USB tap, the air unit's recording, or the OSD stream.
+
+### Encoder input experiments (all blocked)
+
+Trying to feed plane 4 straight to the on-goggles encoder also failed:
+
+| Attempt | Result |
+|---|---|
+| Manual YUV buffers → `vc8000e` | `SIGSEGV` in `VC8000EVideoEnc::processBuffer+2844` |
+| Plane → `mdc_sender` → reader → encoder | `mdc_sender` stays at 176×144; `OMX_AllocateBuffer` fails `0x80001000`; `OMX_UseBuffer` accepts but expects a tunnel |
+| Plane → `camera_2d.lazymode` → tunnel → encoder | filter stays at 1024×768; manual buffers hang/crash |
+| `codec-h264e` / `codec-h265e` / V4L2 `hout*` | internal to the camera stack / no encoder M2M API |
+
+The encoder only accepts buffers produced inside the vendor pipe — it needs
+the vendor's buffer metadata, not just pixels. The USB gadget is also currently
+**high-speed (USB 2)**; raw 1440×1080@60 needs ~1.1 Gbps, so even a raw PC path
+requires USB 3 SuperSpeed. Clean 1080p60 therefore needs the passive C5 USB tap
+(or the air unit's own recording).
+
+## 5. Why there is no passive userspace tap
 
 A USB bulk endpoint delivers each transfer to **one** claimer. usbfs
 (`USBDEVFS_CLAIMINTERFACE`) is an *active* claim: a second opener either fails
@@ -143,20 +194,21 @@ Ptrace/`/proc/<pid>/mem` of the media process is denied by SELinux, and
 `/proc/kcore` / `/dev/kmem` do not exist. So there is no supported way to
 *observe* the MA channel while the vendor stack reads it.
 
-## 5. Options, with risk
+## 6. Options, with risk
 
 | Option | Clean? | Risk | Notes |
 |---|---|---|---|
 | **Record on the air unit / SD card** | yes | none | The intended clean-footage path; copy after flight. |
 | **Shipped Goggles Stream (writeback)** | no (OSD) | low | 60 Mbps, stable, see [`GSTREAM.md`](GSTREAM.md). |
-| `/proc/display/testcmd dumpframe` on plane 4 | likely yes | low/medium | Debug one-shot; needs an active liveview; not a 60 fps stream; output path/format undocumented. Untested. |
-| VOP writeback mask via display debug params | yes | medium | No documented mask; blind `setparam` experiments can black the screen (recover by power cycle). Not implemented. |
+| `/proc/display/testcmd dumpframe` on plane 4 | likely yes | low/medium | Tested: `path` writes one frame, `dir` writes `num` files; ~6 fps, not a 60 fps stream. |
+| VOP writeback mask via display debug params | yes | medium | Not exposed: `print` is unimplemented and `setparam` has no writeback source/layer control. Register poking is guesswork. |
+| Custom `wlvdec` pipeline / second reader | yes | **blocked** | Crashes `WlVdecSource::init` (`Can't get mb_channel, the rmlsync channel attr is not enabled`). Do not attempt. |
 | usbfs claim of interface 3 | yes | high for the session | Steals the endpoint from the media stack → liveview freezes; still not passive; must not be done while flying. |
 | **External USB 3 analyzer** inline on the C5 link | yes | invasive hardware | Electrically passive capture of the raw H.265; needs a 5 Gbps analyzer and a fixture/breakout. Only reliable clean tap found. |
 | Kernel `usbmon` injection or kernel rebuild | yes | forbidden | Boot image/kernel change; out of scope. |
 | RF sniff/decrypt | — | prohibited | Encrypted link, no keys, no IQ interface. |
 
-## 6. What a future firmware would need
+## 7. What a future firmware would need
 
 Any one of these would make a clean software tap possible:
 
@@ -167,7 +219,8 @@ Any one of these would make a clean software tap possible:
 - A vendor bulk "media dump" channel that can be opened read-only alongside
   the live path.
 
-Until then, the honest options are the OSD stream or the air unit's recording.
+Until then, the honest options are the OSD stream, the air unit's recording,
+or the passive C5 USB tap.
 
 ## Reproduction (read-only)
 

@@ -50,7 +50,11 @@
 #define N3_CT_MDC_PIGEON_CHANNEL  "zv900_liveview_pigeon_chn"  /* legacy Pigeon modem, unfed on N3 */
 #define N3_CT_MDC_SECONDARY_CHANNEL "secondary_liveview_chn"   /* 640x360 USB iface 0, ep 0x81 */
 
-/* The N3 liveview source is wlvdec, not a separate vc8000d decoder handle. */
+/* The N3 liveview source is wlvdec, not a separate vc8000d decoder handle.
+ * It requires the media server's rmlsync/mb_channel context: instantiating it
+ * in a normal process crashes (SIGSEGV in WlVdecSource::init). Never use it as
+ * an external capture source. */
+#define N3_CT_WLVDEC_NEEDS_RMLSYNC 1
 #define N3_CT_WLVDEC_COMP         "OMX.dji.video_reader.wlvdec"
 #define N3_CT_SPLITTER_COMP       "OMX.dji.video_splitter.yuv"
 #define N3_CT_DECODER_HEVC        "OMX.dji.video_decoder.hevc.vc8000d"

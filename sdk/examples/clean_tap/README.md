@@ -39,6 +39,22 @@ the URI and reported port 1920×1080 / stride 2048 / YUV420SP, then received
 **0 frames in 3 s** while plane 4 kept running at ~59.94 fps. It is not a
 usable camera channel on N3; the shipping app clears any stale override.
 
+## The custom wlvdec pipeline is blocked
+
+The only software route to clean 1080p with OSD intact was to take over the C5
+reader (`OMX.dji.video_reader.wlvdec`). A bench probe showed why it cannot be
+done safely: the component starts (`OMX_GetHandle`, URI and port definition
+succeed), but the Idle transition crashes the UI process:
+
+```
+SIGSEGV in wl_prot_vdec_create / WlVdecSource::init
+Abort: 'Can't get mb_channel, the rmlsync channel attr is not enabled'
+```
+
+It needs the media server's vendor `rmlsync`/`mb_channel` context. A normal
+mod process does not have it, and a second reader is impossible. Do not attempt
+it; the probe source is only evidence in `docs/research/wlvprobe.c`.
+
 ## Why usbfs does not help
 
 The MA channel is a bulk endpoint: each transfer goes to one claimer.
@@ -60,7 +76,9 @@ with the vendor media stack and stops the liveview. Passive observation needs
    live; format/path are undocumented.
 4. **External USB 3 analyzer** inline on the C5 link — electrically passive and
    the only reliable clean capture found; invasive hardware, out of SDK scope.
-5. usbfs claim, kernel `usbmon` injection, or boot/policy changes — active,
+5. **Custom `wlvdec` graph / second reader** — blocked: `WlVdecSource::init`
+   crashes without the media server's `rmlsync`/`mb_channel` context.
+6. usbfs claim, kernel `usbmon` injection, or boot/policy changes — active,
    forbidden, or both.
 
 ## If a future firmware exposes a tap
