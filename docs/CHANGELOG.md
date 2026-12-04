@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **License:** the project is now **AGPL-3.0** instead of MIT. It stays free to
+  use, and credit is required when you share, publish or run a modified version
+  as a service. See [`NOTICE`](../NOTICE) and [`LICENSE`](../LICENSE).
+
 ## 1.7.0 — research + first-run/root fixes (2026-12-04)
 
 First release with the first-run/root reliability and Goggles Stream safety fixes.

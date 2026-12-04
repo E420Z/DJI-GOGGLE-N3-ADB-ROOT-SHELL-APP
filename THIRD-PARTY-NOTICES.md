@@ -1,5 +1,13 @@
 # Third-party notices
 
+## Project license (AGPL-3.0)
+
+N3 ROOT itself is licensed under the **GNU Affero General Public License v3.0**;
+see [`LICENSE`](LICENSE). Attribution is required when you share, publish or run
+a modified version as a service; see [`NOTICE`](NOTICE). All original code in
+this repository is AGPL-3.0, which is compatible with the natartos-derived files
+below.
+
 ## natartos (AGPL-3.0)
 
 The in-goggles mod loader pattern, `natartos_common.h`, and the menu/background

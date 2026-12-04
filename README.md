@@ -8,13 +8,17 @@
   <a href="https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP/releases/latest"><img src="https://img.shields.io/badge/release-v1.7.0-7c3aed" alt="Release v1.7.0"></a>
   <img src="https://img.shields.io/badge/firmware-0900-0ea5e9" alt="Firmware 0900">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-1f2937" alt="Windows 10 / 11">
-  <img src="https://img.shields.io/badge/license-MIT%20%2B%20AGPL-22c55e" alt="MIT + AGPL">
+  <img src="https://img.shields.io/badge/license-AGPL--3.0-22c55e" alt="AGPL-3.0">
 </p>
 
 A Windows desktop app for **your own** DJI Goggles N3: a session-only root
 shell, ADB, a modern control deck, theme and background patches, a native
 in-goggles **E420Z** panel, **1080p60 goggles → PC video out**, a live USB
 debug preview, and an in-goggles app SDK.
+
+**License:** GNU **AGPL-3.0**. It is free to use; if you share, publish or run a
+modified version as a service, **you must credit E420Z / N3 ROOT and keep it
+free/open under the AGPL** — see [`NOTICE`](NOTICE) and [`LICENSE`](LICENSE).
 
 Built and tested against firmware **0900**. Firmware **1300** is
 **experimental** (one reported success after Administrator + closing DJI
@@ -360,17 +364,21 @@ to `/vendor`.
 
 ## Credits and licensing
 
+- **License:** the project is **GNU AGPL-3.0** — see [`LICENSE`](LICENSE) and
+  [`NOTICE`](NOTICE). It is free to use. If you share, publish, fork or run a
+  modified version as a service, **keep the NOTICE and credit E420Z / N3 ROOT**
+  with a link to this repository. Derivatives and network services must remain
+  AGPL-3.0 and open.
 - The in-goggles mod framework is derived from **natartos** (AGPL-3.0). The
   natartos-derived header and mods keep that license; see
-  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`LICENSE`](LICENSE).
+  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).
 - Thanks to the DJI FPV/open-source community (natartos, toolya, fpv-wtf,
   dji-firmware-tools) for public research and tooling.
 - Thanks to **@savas8008** for the detailed firmware-1300 report, diagnostics
   and reproduction notes.
 - DJI, Goggles and O4 are trademarks of DJI. This is an independent project,
   not affiliated with or endorsed by DJI.
-- Original app code in this repo is **MIT**-licensed. DJI binaries are **not**
-  included.
+- DJI binaries are **not** included.
 - Built with **Claude Code** and **DeepSeek V4.1 Flash**.
 
 **Use only on hardware you own. No warranty.**
