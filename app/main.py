@@ -1188,7 +1188,27 @@ class App(ctk.CTk):
         self.show_page("connection")
         self.after(300, self.refresh_status)
         self.after(50, self._poll_ui)
+        self.after(900, self._first_run_check)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def _first_run_check(self):
+        """Warn about the two operational blockers before the first root try."""
+        try:
+            notes = []
+            if not n3ctl.is_admin():
+                notes.append("N3 ROOT is not running as Administrator. The "
+                             "static 192.168.60.x fallback needs elevation.")
+            running = n3ctl.dji_assistant_processes()
+            if running:
+                names = ", ".join(p["name"] for p in running)
+                notes.append("DJI Assistant 2 is running (%s). Close it "
+                             "completely before Start root." % names)
+            if notes:
+                notes.append("Firmware 0900 is the only tested build; 1300 is "
+                             "experimental. See docs/FIRMWARE.md.")
+                messagebox.showwarning("Before you start", "\n\n".join(notes))
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------------------------------------------------------------- layout
     def _build_sidebar(self):

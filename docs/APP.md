@@ -97,7 +97,19 @@ bandwidth-bound (~0.9 fps); use a smaller resolution for real-time preview.
 intentionally gitignored; copy the stock lib from your device/firmware.
 
 **No root shell** → the libusb0 driver must be bound to the goggles' blackbox
-interface (Zadig). Check Connection → USB DEVICE.
+interface (Zadig). Check Connection → USB DEVICE. Then:
+
+- Close **DJI Assistant 2** completely (window, tray and background service); it
+  can hold USB interface 4.
+- Run N3 ROOT **as Administrator** so the static `192.168.60.x` fallback can be
+  set.
+- Check the firmware: **0900** is the only tested build; 1300 is experimental.
+  The Connection → Environment check card reads
+  `dji.prop.external_version` once root is up.
+- If it still fails, the WEB log now includes `RCE diag` lines
+  (`write_rc`, `frames`, `ack=… body=…`). See
+  [`FIRMWARE.md`](FIRMWARE.md) for the support table and the 1300 `body=d6`
+  caveat.
 
 **ADB not found** → install platform-tools and put `adb.exe` in `PATH` or
 `C:\platform-tools`.

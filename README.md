@@ -174,6 +174,12 @@ More captures and reproduction notes:
 - Optional: the O4 air unit / aircraft powered on for a live camera link. The UI,
   root shell, PC Stream and Goggles Stream all work without one.
 
+> **Before Start root:** close **DJI Assistant 2** completely (window, tray and
+> background service — it can hold USB interface 4) and run N3 ROOT **as
+> Administrator** (the static `192.168.60.x` fallback needs elevation).
+> **Firmware 0900 is the only tested build; 1300 is experimental.** The app
+> shows a first-run environment check; see [`docs/FIRMWARE.md`](docs/FIRMWARE.md).
+
 ### PC
 
 - **Windows 10/11 x64.**

@@ -156,6 +156,25 @@
           </article>
         </div>
 
+        <article class="card setup-card" id="setupCheck">
+          <header class="card-head">
+            <div>
+              <div class="label">Before you start</div>
+              <h2 class="card-title">Environment check</h2>
+            </div>
+            <span class="badge" data-tone="accent" id="setupBadge">Check</span>
+          </header>
+          <dl class="kv" id="setupRows">
+            <div class="kv-row"><dt>Firmware</dt><dd>Waiting for status…</dd></div>
+          </dl>
+          <p class="hint" id="setupNote">Tested on firmware <strong>0900</strong> only; 1300 is experimental.
+            Close DJI Assistant 2 completely and run N3 ROOT as Administrator before Start root.</p>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-warn" id="setupAdmin" type="button" hidden>Relaunch as administrator</button>
+            <button class="btn btn-sm" id="setupCloseDji" type="button" hidden>Close DJI Assistant 2</button>
+          </div>
+        </article>
+
         <div class="grid conn-mid section stagger">
           <article class="card device">
             <header class="card-head">

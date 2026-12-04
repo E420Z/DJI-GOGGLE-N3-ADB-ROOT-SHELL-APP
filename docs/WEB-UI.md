@@ -38,6 +38,15 @@ app/tools/ui_shot.ps1  headless screenshot helper
 - `status()` caches its answer for 2 s and probes libusb + the UI process in
   parallel, so the 5 s poll costs ~1.5 s instead of ~3 s.
 
+## First-run environment check
+
+`status()` also returns `firmware` (`dji.prop.external_version` + support
+status), `admin`, and running DJI Assistant 2 processes. **Connection →
+Environment check** shows them, and a first-run warning modal repeats the
+tested-firmware / close-Assistant-2 / run-as-Administrator guidance. Two
+actions are available: `relaunch_admin()` (UAC) and `close_dji_assistant()`.
+See [`FIRMWARE.md`](FIRMWARE.md) for the support table and the 1300 caveat.
+
 ## Pages
 
 | Page | Safety | What it does |

@@ -1,8 +1,22 @@
 # Changelog
 
-## Unreleased — research: OSD-free tap + SELinux runtime audit (2026-12-04)
+## Unreleased — research + first-run/root fixes (2026-12-04)
 
-Documentation, SDK, and an opt-in debug hook; no release.
+Documentation, SDK, an opt-in debug hook, and app reliability fixes; no release.
+
+- **First-run environment check:** Connection shows firmware
+  (`dji.prop.external_version`), Administrator state and running DJI Assistant 2
+  processes; a first-run popup warns when the build is not 0900, the app is not
+  elevated, or Assistant 2 is holding USB interface 4. Adds **Relaunch as
+  administrator** and **Close DJI Assistant 2** actions. New
+  [`docs/FIRMWARE.md`](FIRMWARE.md) support table (0900 supported, 1300
+  experimental, others untested).
+- **Root-start reliability:** `_ps()` now decodes PowerShell output with
+  `errors="replace"` (fixes the Turkish-locale crash); the USB-presence check
+  is retried briefly after `ipconfig /renew`; `goggles_adapter()` is accepted as
+  a fallback; and failures log `RCE diag` lines (`write_rc`, `frames`,
+  `ack=… body=…`). 1300's `body=d6` is left to the contributor's own device
+  research; the app only warns and records it.
 
 - **OSD-free tap map** (`docs/RAW-VIDEO-TAP.md`): the clean compressed H.265 is
   on the internal C5/Sparrow2 USB **interface 3 "MA Channel"** (bulk `0x84`),
@@ -18,6 +32,14 @@ Documentation, SDK, and an opt-in debug hook; no release.
   accepted the URI and reported 1920×1080 / stride 2048 / YUV420SP, tunnelled
   and executed, but delivered **0 frames in 3 s**. Pigeon is the old goggles RF
   modem; N3 uses Sparrow2. The channel is not a usable clean tap.
+- **Custom `wlvdec` pipeline blocked** (bench probe, 2026-12-04):
+  `OMX_GetHandle`, URI and port definition succeeded, but the Idle transition
+  crashed the UI process:
+  `SIGSEGV in wl_prot_vdec_create / WlVdecSource::init`, abort
+  `Can't get mb_channel, the rmlsync channel attr is not enabled`. The vendor
+  component needs the media server's `rmlsync` context; a second reader is not
+  possible. Probe source kept as evidence in `docs/research/wlvprobe.c`; the
+  `.so` is intentionally not shipped. Do not run it.
 - **`n3encstream` channel override** (debug): optional
   `/data/local/tmp/encstream_chan` selects an MDC channel (default
   `zv900_liveview_lcdc_chn`). `app/gstream.py` clears the file on every start so

@@ -25,7 +25,17 @@ status() -> {
   pid: string,
   transport: string,    // "USB" | "ADB" | "root" ...
   serial: string,       // masked by the backend
-  device: string        // "DJI Goggles N3"
+  device: string,       // "DJI Goggles N3"
+  firmware: {            // read after the root shell is up
+    raw: string,         // dji.prop.external_version, e.g. "01.00.09.00"
+    short: string,       // "0900"
+    label: string,
+    status: string,      // "supported" | "experimental" | "untested" | "unknown"
+    build: string,       // ro.build.version.incremental
+    note: string
+  },
+  admin: boolean,        // Windows elevation
+  assistant: [{ pid: number, name: string }]  // running DJI Assistant 2
 }
 ```
 
@@ -38,6 +48,8 @@ stop_root()
 start_ui()
 recover_stock()
 open_terminal()
+relaunch_admin() -> { ok, message }             // Windows UAC relaunch
+close_dji_assistant() -> { ok, message }       // stop running DJI Assistant 2
 open_doc(path: string) -> { ok, message }        // read-only, docs/ only
 run_shell(command) -> { ok, message, output }  // RISKY, /system is blocked
 ```

@@ -84,12 +84,23 @@ _DJ_ADAPTER = None
 _DJ_AT = 0.0
 _ADDED_IP = None
 
+# Firmware status shown on Connection and in the startup check. 0900 is the
+# only build tested by this project; 1300 has one reported success with
+# Administrator + DJI Assistant 2 closed, but is not reproduced here.
+FIRMWARE_SUPPORT = {
+    "0900": ("supported", "Tested by this project."),
+    "1300": ("experimental", "One reported success after Administrator + "
+                             "closing DJI Assistant 2; reproduction pending."),
+}
+_FW_CACHE = (0.0, None)
+_ASSIST_CACHE = (0.0, [])
+
 
 def _ps(cmd: str, timeout: float = 8.0):
     try:
         r = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd],
-            capture_output=True, text=True, timeout=timeout)
+            capture_output=True, text=True, errors="replace", timeout=timeout)
         return (r.stdout or "").strip(), (r.stderr or "").strip()
     except Exception as exc:  # noqa: BLE001
         return "", str(exc)
@@ -263,6 +274,121 @@ def _n3_usb_devices():
             devs.append({"class": cls.strip(), "name": name.strip(),
                          "id": iid.strip()})
     return devs
+
+
+def _n3_usb_devices_settled(tries: int = 3, delay: float = 1.0):
+    """_n3_usb_devices(), retried briefly.
+
+    Right after ``ipconfig /renew`` on the DJI adapter, Windows' PnP state can
+    be mid-transition and ``Get-PnpDevice -PresentOnly`` misses a device that
+    is really still there.  A single empty read is not trusted; only an empty
+    read repeated across ``tries`` attempts is treated as "really gone".
+    """
+    for i in range(tries):
+        devs = _n3_usb_devices()
+        if devs or i == tries - 1:
+            return devs
+        time.sleep(delay)
+    return []
+
+
+def is_admin() -> bool:
+    """True when the app is elevated (Windows only; other OSes are fine)."""
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _firmware_short(raw: str) -> str:
+    """01.00.09.00 -> 0900, 01.00.13.00 -> 1300, 0900 -> 0900."""
+    text = (raw or "").strip()
+    parts = [p for p in text.split(".") if p.isdigit()]
+    if len(parts) >= 4:
+        return parts[-2].zfill(2) + parts[-1].zfill(2)
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if len(digits) >= 4:
+        return digits[-4:]
+    return text
+
+
+def firmware_info(root=None) -> dict:
+    """Read dji.prop.external_version and map it to a support status."""
+    global _FW_CACHE
+    now = time.time()
+    cached = _FW_CACHE[1]
+    if cached is not None and now - _FW_CACHE[0] < 10:
+        return dict(cached)
+    if root is None:
+        root = is_root()
+    if not root:
+        return {
+            "raw": "", "short": "", "label": "unknown", "status": "unknown",
+            "build": "",
+            "note": "Start the root shell to read dji.prop.external_version.",
+        }
+    try:
+        out = run_root(
+            "getprop dji.prop.external_version; "
+            "getprop ro.build.version.incremental",
+            timeout=8, retries=1)
+        lines = [ln.strip() for ln in (out or "").splitlines() if ln.strip()]
+        raw = lines[0] if lines else ""
+        build = lines[1] if len(lines) > 1 else ""
+    except Exception:  # noqa: BLE001
+        raw, build = "", ""
+    short = _firmware_short(raw)
+    status, note = FIRMWARE_SUPPORT.get(short, (
+        "untested",
+        "Untested firmware: the root payload, USB composition and vendor "
+        "paths may differ.",
+    ))
+    out = {
+        "raw": raw, "short": short, "label": short or raw or "unknown",
+        "status": status, "build": build, "note": note,
+    }
+    _FW_CACHE = (now, out)
+    return dict(out)
+
+
+def dji_assistant_processes(refresh: bool = False) -> list:
+    """Running DJI Assistant 2 processes (Windows only)."""
+    global _ASSIST_CACHE
+    now = time.time()
+    if not refresh and now - _ASSIST_CACHE[0] < 10:
+        return list(_ASSIST_CACHE[1])
+    if os.name != "nt":
+        _ASSIST_CACHE = (now, [])
+        return []
+    out, _err = _ps(
+        "Get-Process -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.ProcessName -match 'DJI.*Assistant|Assistant.*DJI' } | "
+        "ForEach-Object { $_.Id.ToString() + '|' + $_.ProcessName }", 10)
+    procs = []
+    seen = set()
+    for line in out.splitlines():
+        pid, sep, name = line.strip().partition("|")
+        if not sep or not pid.isdigit() or pid in seen:
+            continue
+        seen.add(pid)
+        procs.append({"pid": int(pid), "name": name.strip()})
+    _ASSIST_CACHE = (now, procs)
+    return list(procs)
+
+
+def close_dji_assistant() -> list:
+    """Stop matching DJI Assistant 2 processes; returns what was closed."""
+    procs = dji_assistant_processes(refresh=True)
+    if not procs:
+        return []
+    pids = ",".join(str(p["pid"]) for p in procs)
+    _ps("Stop-Process -Id %s -Force -ErrorAction SilentlyContinue" % pids, 10)
+    time.sleep(0.6)
+    dji_assistant_processes(refresh=True)
+    return procs
 
 
 def _local_ipv4():
@@ -545,7 +671,7 @@ def start_root(log=_noop) -> bool:
         log("Root shell is already running on %s:%d." % (HOST, PORT))
         return True
     if not _EXPLICIT_HOST:
-        if not _n3_usb_devices():
+        if not _n3_usb_devices_settled() and not goggles_adapter():
             log("No DJI N3 on USB (VID 2CA3). Connect it directly with a "
                 "data-capable cable and power it on.")
             return False
@@ -568,6 +694,14 @@ def start_root(log=_noop) -> bool:
                 full_init=full)
             acks = ", ".join("ack=%02x" % ack for ack, _ in out) or "no reply"
             log("RCE reply (%s init): %s" % (label, acks))
+            # Diagnostics: bytes written, frame count and the start of each
+            # reply body. Keep these on failures for firmware reports.
+            log("RCE diag (%s init): write_rc=%s frames=%d"
+                % (label, rc, len(out)))
+            for ack, body in out:
+                hexbody = body.hex() if isinstance(body, (bytes, bytearray)) else repr(body)
+                log("RCE diag (%s init): ack=%02x body=%s"
+                    % (label, ack, (hexbody[:48] or "(empty)")))
         except Exception as exc:  # noqa: BLE001
             log("RCE send failed (%s init): %s" % (label, exc))
 

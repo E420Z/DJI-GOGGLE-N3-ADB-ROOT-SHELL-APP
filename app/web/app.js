@@ -153,6 +153,7 @@ const state = {
   shellHistory: [],
   historyIndex: -1,
   shellAcknowledged: false,
+  setupWarned: false,
   sparrowText: "",
   visitedLive: false,
   live: { running: false, scale: DEFAULT_SCALE, userScale: false, frames: 0, misses: 0, failures: 0, timer: 0, lastShot: null },
@@ -447,6 +448,8 @@ function renderStatus() {
 
   renderDevice(s, links);
   renderChecklist(links);
+  renderSetup(s);
+  maybeSetupWarning(s);
   renderSide(s, links);
   setOn($("#shellDot"), links.root);
   $("#aboutBackend").textContent = s.version || "—";
@@ -499,6 +502,96 @@ function renderChecklist(links) {
   steps.forEach((li) => { li.dataset.current = String(li === current); });
   $("#stepCount").textContent = `${count} of ${steps.length}`;
   $("#stepBar").style.setProperty("--p", `${(count / steps.length) * 100}%`);
+}
+
+function renderSetup(s) {
+  const rows = $("#setupRows");
+  if (!rows) return;
+  const fw = s.firmware || {};
+  const status = String(fw.status || "unknown");
+  const fwBadge = {
+    supported: ["SAFE", "Supported"],
+    experimental: ["EXPERIMENTAL", "Experimental"],
+    untested: ["RISKY", "Untested"],
+    unknown: ["", "Not checked"],
+  }[status] || ["", "Unknown"];
+  const fwText = status === "unknown"
+    ? (s.root ? "Unknown" : "Not checked")
+    : (fw.raw || "Version unavailable");
+  const fwNote = status === "unknown"
+    ? (s.root ? " The firmware property was not returned."
+      : " Start root to read dji.prop.external_version.")
+    : (fw.note ? ` ${fw.note}` : "");
+  const admin = s.admin === true;
+  const asst = Array.isArray(s.assistant) ? s.assistant : [];
+  const asstText = asst.length ? asst.map((p) => `${p.name} (PID ${p.pid})`).join(", ") : "Not running";
+  const asstNote = asst.length ? " Using USB interface 4. Close it before Start root."
+    : " No USB interface 4 conflict.";
+  const adminNote = admin ? " The static 192.168.60.x fallback can be set."
+    : " The static 192.168.60.x fallback needs Windows elevation.";
+  const row = (label, value, note, risk) => `
+    <div class="kv-row"><dt>${esc(label)}</dt><dd>
+      ${risk ? `<span class="badge" data-risk="${risk}">${esc(value)}</span>` : esc(value)}
+      <span class="hint">${esc(note || "")}</span>
+    </dd></div>`;
+  setHTML(rows,
+    row("Firmware", fwBadge[1] || "Unknown", fwText + fwNote, fwBadge[0]) +
+    row("Administrator", admin ? "Yes" : "No", adminNote, admin ? "" : "EXPERIMENTAL") +
+    row("DJI Assistant 2", asstText, asstNote, asst.length ? "EXPERIMENTAL" : ""));
+  const needs = !admin || asst.length || status === "experimental" || status === "untested";
+  const badge = $("#setupBadge");
+  if (badge) {
+    if (status === "unknown" || !fwBadge[0]) {
+      badge.removeAttribute("data-risk");
+      badge.dataset.tone = "accent";
+      badge.textContent = "Firmware check pending";
+    } else {
+      badge.removeAttribute("data-tone");
+      badge.dataset.risk = needs ? "EXPERIMENTAL" : "SAFE";
+      badge.textContent = needs ? "Action needed" : "Ready";
+    }
+  }
+  const adminBtn = $("#setupAdmin");
+  if (adminBtn) adminBtn.hidden = admin;
+  const djiBtn = $("#setupCloseDji");
+  if (djiBtn) djiBtn.hidden = !asst.length;
+}
+
+function maybeSetupWarning(s) {
+  // Hard guard: host mode only (never mock), and at most once per session.
+  if (state.mode !== "host" || state.setupWarned) return;
+  const fw = s.firmware || {};
+  const status = String(fw.status || "unknown");
+  const asst = Array.isArray(s.assistant) ? s.assistant : [];
+  const admin = s.admin === true;
+  const fwWarn = status === "experimental" || status === "untested";
+  const hasIssues = !admin || asst.length > 0 || fwWarn;
+  const versionKey = `n3.setupSeen.v${String(s.version || "1").replace(/^v/i, "")}`;
+  let alreadySeen = false;
+  try { alreadySeen = !!localStorage.getItem(versionKey); } catch { alreadySeen = false; }
+  // First launch of this version: show even without issues. Otherwise only when issues remain.
+  if (alreadySeen && !hasIssues) return;
+  // Don't clobber another open prompt; retry on the next status poll.
+  if (modal.resolve) return;
+  const items = [];
+  items.push("Firmware <strong>0900</strong> is the only tested build; <strong>1300</strong> is experimental; other builds are untested.");
+  items.push("Close <strong>DJI Assistant 2</strong> completely (window, tray and background service) before Start root.");
+  items.push("Run N3 ROOT <strong>as Administrator</strong> so the static 192.168.60.x fallback can be set.");
+  if (!admin) items.push("⚠️ Currently <strong>not running as Administrator</strong>.");
+  if (asst.length) items.push(`⚠️ <strong>DJI Assistant 2 is running</strong> (${asst.map((p) => esc(p.name)).join(", ")}).`);
+  if (fwWarn) items.push(`⚠️ Firmware <strong>${esc(fw.raw || fw.label || "unknown")}</strong> is <strong>${esc(status)}</strong>.`);
+  const node = document.createElement("div");
+  node.innerHTML = `<p>Setup requirements:</p><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul>
+    <p class="hint">If Start root fails, check the Connection page and the WEB log for the RCE diagnostic lines.</p>`;
+  try {
+    openModal({ title: "First run: check the setup", risk: "EXPERIMENTAL", body: node,
+      info: true, confirmLabel: "Got it", iconName: "alert" });
+  } catch {
+    return; // Modal could not open; leave flags unset so a later poll can retry.
+  }
+  // Mark seen only after the modal has actually opened.
+  state.setupWarned = true;
+  if (!alreadySeen) { try { localStorage.setItem(versionKey, "1"); } catch { /* storage unavailable */ } }
 }
 
 function renderSide(s, links) {
@@ -1670,6 +1763,21 @@ function bindEvents() {
   $("#openPalette").addEventListener("click", openPalette);
   $("#refreshBtn").addEventListener("click", () => refreshStatus({ manual: true }));
 
+  const setupAdmin = $("#setupAdmin");
+  if (setupAdmin) setupAdmin.addEventListener("click", () => {
+    call("relaunch_admin", [], { label: "Relaunch as administrator", refresh: false });
+  });
+  const setupCloseDji = $("#setupCloseDji");
+  if (setupCloseDji) setupCloseDji.addEventListener("click", async () => {
+    const ok = await confirmRisk({
+      title: "Close DJI Assistant 2?",
+      risk: "EXPERIMENTAL",
+      body: "DJI Assistant 2 can hold USB interface 4 and block the root shell. Close it completely, then retry Start root.",
+      confirmLabel: "Close it",
+    });
+    if (ok) await call("close_dji_assistant", [], { label: "Close DJI Assistant 2" });
+  });
+
   $("#paletteInput").addEventListener("input", renderPalette);
   $("#paletteInput").addEventListener("keydown", onPaletteKey);
   $("#paletteList").addEventListener("click", (e) => {
@@ -1755,6 +1863,9 @@ function createMock() {
     version: "1.4.2-mock", ui: true, patched: true, root: true, adb: true,
     theme: "purple", background: true, menu: true, pid: "1287",
     transport: "USB", serial: "N3••••••7Q2K", device: "DJI Goggles N3",
+    firmware: { raw: "01.00.09.00", short: "0900", label: "Build 0900", status: "supported", build: "0900_official", note: "Tested." },
+    admin: false,
+    assistant: [],
   };
   const prefs = { accent: "purple", motion: true, density: "comfortable", live_scale: `640${X}360` };
   const mods = [
@@ -1843,6 +1954,8 @@ function createMock() {
     },
     async open_terminal() { await sleep(400); return ok("Terminal requested — no window opens in browser preview"); },
     async open_doc(path) { await sleep(120); return ok(`Would open ${path} in the desktop app`); },
+    async relaunch_admin() { await sleep(400); return ok("Would relaunch with UAC elevation (mock mode — no restart)"); },
+    async close_dji_assistant() { await sleep(600); st.assistant = []; return ok("DJI Assistant 2 processes closed"); },
     async run_shell(cmd) {
       await sleep(350);
       if (!st.root) return fail("Root shell is not running", { output: "" });

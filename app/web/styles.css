@@ -520,6 +520,18 @@ h1 {
   margin-bottom: 14px;
 }
 
+.setup-card {
+  margin-top: 18px;
+}
+
+.setup-card #setupRows {
+  margin-top: 4px;
+}
+
+.setup-card .btn-row {
+  flex-wrap: wrap;
+}
+
 .card-title {
   margin-top: 4px;
   font: 650 16px/1.25 var(--font-display);

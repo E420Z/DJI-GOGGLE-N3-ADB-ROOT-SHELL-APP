@@ -11,6 +11,7 @@ import base64
 import io
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -97,13 +98,17 @@ class Api:
                 return dict(cached[1])
         try:
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=2) as pool:
+            with ThreadPoolExecutor(max_workers=3) as pool:
                 st_f = pool.submit(n3ctl.status)
                 ui_f = pool.submit(n3ctl.ui_state)
+                ass_f = pool.submit(n3ctl.dji_assistant_processes)
                 st, ui = st_f.result(), ui_f.result()
+                assistant = ass_f.result()
         except Exception as exc:  # noqa: BLE001
             self._note("status: %s" % exc)
-            st, ui = {}, {}
+            st, ui, assistant = {}, {}, []
+        fw = n3ctl.firmware_info(bool(st.get("root")))
+        admin = n3ctl.is_admin()
         adb = st.get("adb") or []
         patched = bool(ui.get("patched"))
         pid = str(ui.get("pid") or "")
@@ -130,6 +135,9 @@ class Api:
             "serial": "••••••••",
             "device": "DJI Goggles N3",
             "n3": self._n3,
+            "firmware": fw,
+            "admin": admin,
+            "assistant": assistant,
         }
         with self._lock:
             self._status_cache = (time.time(), dict(out))
@@ -143,6 +151,49 @@ class Api:
     def start_root(self) -> dict:
         return self._action("Start root",
                             lambda: n3ctl.start_root(log=self._note))
+
+    def relaunch_admin(self) -> dict:
+        """Relaunch this app through the Windows UAC elevation prompt."""
+        if os.name != "nt":
+            return _fail("Administrator relaunch is Windows-only.")
+        try:
+            import ctypes
+            if ctypes.windll.shell32.IsUserAnAdmin():
+                return _ok("Already running as administrator.")
+            if getattr(sys, "frozen", False):
+                params = subprocess.list2cmdline(sys.argv[1:])
+            else:
+                params = subprocess.list2cmdline(
+                    [os.path.abspath(sys.argv[0])] + sys.argv[1:])
+            rc = ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", sys.executable, params, APP_DIR, 1)
+            if rc <= 32:
+                return _fail("Windows refused the elevation request (%d)." % rc)
+            threading.Timer(1.0, lambda: os._exit(0)).start()
+            return _ok("Relaunching as administrator...")
+        except Exception as exc:  # noqa: BLE001
+            self._note("Relaunch as administrator: %s" % exc)
+            return _fail("Relaunch as administrator: %s" % exc)
+
+    def close_dji_assistant(self) -> dict:
+        """Close running DJI Assistant 2 processes after user confirmation."""
+        if os.name != "nt":
+            return _fail("DJI Assistant 2 detection is Windows-only.")
+        try:
+            procs = n3ctl.close_dji_assistant()
+            time.sleep(0.6)
+            left = n3ctl.dji_assistant_processes(refresh=True)
+            if left:
+                names = ", ".join(p["name"] for p in left)
+                return _fail("Still running: %s. Close it from the tray or "
+                             "Task Manager, then retry." % names)
+            if not procs:
+                return _ok("DJI Assistant 2 is not running.")
+            names = ", ".join(p["name"] for p in procs)
+            return _ok("Closed %s." % names)
+        except Exception as exc:  # noqa: BLE001
+            self._note("Close DJI Assistant 2: %s" % exc)
+            return _fail("Close DJI Assistant 2: %s" % exc)
 
     def find_n3(self) -> dict:
         """Deterministic N3 locator: USB VID/PID -> RNDIS -> port 4444."""
@@ -738,7 +789,7 @@ def main() -> int:
     try:
         webview.start(_selftest if selftest else None, window,
                       http_server=True, debug="--debug" in sys.argv,
-                      private_mode=False)
+                      private_mode=not selftest)
     finally:
         try:
             if api._gstream is not None:
