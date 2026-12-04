@@ -71,6 +71,25 @@ If any instruction or tool asks you to write `/system`, stop.
 - What SELinux permissive would change (and why the current root cannot flip
   it): [`SELINUX-PERMISSIVE.md`](../perma-root-exp/SELINUX-PERMISSIVE.md).
 
+## SELinux, kernel memory and the raw tap
+
+- SELinux is initialized **enforcing from the kernel command line**
+  (`androidboot.selinux=enforcing`, `mp_state=production`, `secure_debug=0`).
+  `setenforce` is denied in every reachable domain (`dji_services`, `su`, and
+  the non-root `shell` domain). Do not retry blind; see
+  [`SELINUX-TOGGLE.md`](SELINUX-TOGGLE.md).
+- **Do not write kernel memory.** `/dev/mem` reads of System RAM return `EPERM`
+  (N3's custom `devmem limit`), `/dev/fmem` is read-only, and
+  `/proc/kcore`/`/dev/kmem`/ptrace are absent or denied. A kernel exploit, boot
+  image, cmdline or policy change is out of scope.
+- **Do not claim C5 USB interface 3** (`2ca3:1020`, "MA Channel") while a
+  liveview is running: the bulk endpoint has a single claimer and claiming it
+  stops the video. Passive capture needs `usbmon`, which this kernel does not
+  build or ship. See [`RAW-VIDEO-TAP.md`](RAW-VIDEO-TAP.md).
+- The shipped Goggles Stream is the **composited writeback**, so the OSD is
+  part of the image. Clean footage comes from the air unit's own recording or
+  an external USB analyzer.
+
 ## Recovery
 
 1. App → Connection → **Recover stock UI**.

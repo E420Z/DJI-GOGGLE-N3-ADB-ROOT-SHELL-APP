@@ -7,7 +7,8 @@
 | [`ROOT-EXPLOIT.md`](ROOT-EXPLOIT.md) | Detailed root-shell / blackbox exploit notes. |
 | [`REPRODUCE.md`](REPRODUCE.md) | Reproduction steps. |
 | [`ADB-ROOT.md`](ADB-ROOT.md) | ADB enable path and root breakthrough notes. |
-| [`SELINUX.md`](SELINUX.md) | SELinux domain findings. |
+| [`SELINUX.md`](SELINUX.md) | SELinux domain findings (static policy). |
+| [`SELINUX-TOGGLE.md`](SELINUX-TOGGLE.md) | **Runtime toggle audit: `dji_services`/`su`/`shell` all denied; `/dev/mem`/`/dev/fmem`/ptrace limits; no safe permissive.** |
 | [`SAFETY.md`](SAFETY.md) | Scope, recovery, legal. |
 | [`EXPERIMENTAL.md`](EXPERIMENTAL.md) | **Stability table, black-screen history, what is experimental.** |
 | [`LIVE-STREAM.md`](LIVE-STREAM.md) | 160×90/57 fps UI stream, Toolya/H.264 comparison. |
@@ -29,6 +30,7 @@ Start with `APP.md` for usage and `ROOT-EXPLOIT.md` for the transport.
 | [PC-TO-GOGGLES.md](PC-TO-GOGGLES.md) | **1080p60 PC → goggles: vc8000d hardware tunnel, `extra_blending` config, planar fallback, H.264 vs H.265.** |
 | [LIVEVIEW-SHARE.md](LIVEVIEW-SHARE.md) | **Share Liveview: property toggle, 60 fps measurement, AOA transport, why PC capture is blocked.** |
 | [GSTREAM.md](GSTREAM.md) | **Goggles -> PC video out: second vc8000e tunnel, 60 Mbps target, 57.9 Mbps measured, SPS/PPS, ffmpeg/MSE page.** |
+| [RAW-VIDEO-TAP.md](RAW-VIDEO-TAP.md) | **OSD-free tap map: internal C5 USB MA channel, display plane 4, usbmon/kprobes absent, options and risk.** |
 | [RELEASE-v1.2.0.md](RELEASE-v1.2.0.md) | **v1.2.0 release notes: Goggles Stream + RNDIS auto-discovery.** |
 | [RELEASE-v1.2.1.md](RELEASE-v1.2.1.md) | **v1.2.1 release notes: RNDIS adapter detection, APIPA recovery, full-init/multi-nc fallbacks.** |
 | [RELEASE-v1.3.0.md](RELEASE-v1.3.0.md) | **v1.3.0 release notes: deterministic Find N3 (USB VID/PID → RNDIS → port 4444), no LAN fallback, honest failure stages.** |

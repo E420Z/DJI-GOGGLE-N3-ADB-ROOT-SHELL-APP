@@ -65,6 +65,16 @@ Goggles Stream route: the LCDC writeback reader tunnelled into a second
 SPS/PPS handling, the TCP 5573 protocol and the measured 57.9 Mbps. Constants in
 `n3_tunnel_stream.h`; reference implementation `../mods/h264/encstream.c`.
 
+## OSD-free clean tap (reference only)
+
+[`examples/clean_tap/`](examples/clean_tap/) maps the clean (pre-OSD) video
+points — the internal C5 USB "MA Channel" (compressed H.265), the AP decoder
+output and display plane 4 — and documents why firmware 0900 has no passive
+userspace capture (no usbmon, no kprobes, single-claimer bulk endpoint). There is
+no capture API here; it exists so the limits are recorded and a future firmware
+or hardware-analyzer tap has the constants. Constants in `n3_clean_tap.h`; full
+detail in `../docs/RAW-VIDEO-TAP.md`.
+
 ## Build
 
 ```

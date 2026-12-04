@@ -87,7 +87,13 @@ before the writeback. There is no exposed writeback layer mask (only panel
 ARGB, `zv900_liveview_pigeon_chn` is the USB/secondary liveview (0 frames over
 RF), and the UVC sink is a vendor bulk protocol with no UVC gadget configured.
 Removing the OSD while keeping it on the goggles would need a VOP writeback
-plane mask or a decoder-output tap, neither exposed by this firmware.
+plane mask or a decoder-output tap, neither exposed by this firmware. The clean
+compressed H.265 does exist earlier in the chain, on the internal C5/Sparrow2
+USB **interface 3 "MA Channel"**, but that bulk endpoint has a single
+userspace claimer and the kernel has no `usbmon` or kprobes, so there is no
+passive tap. The full tap-point audit, the options (air-unit recording,
+external USB 3 analyzer) and their risk are in
+[`RAW-VIDEO-TAP.md`](RAW-VIDEO-TAP.md).
 
 ## Measured
 

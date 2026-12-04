@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased — research: OSD-free tap + SELinux runtime audit (2026-12-04)
+
+Documentation and SDK only; no runtime or release change.
+
+- **OSD-free tap map** (`docs/RAW-VIDEO-TAP.md`): the clean compressed H.265 is
+  on the internal C5/Sparrow2 USB **interface 3 "MA Channel"** (bulk `0x84`),
+  pre-decode and pre-OSD. The display path is composited: camera plane 4 →
+  gfx0/gfx1 → writeback plane 7 → `zv900_liveview_lcdc_chn`, so the shipped
+  stream carries the OSD. No passive userspace tap exists on 0900: `usbmon`
+  and tracefs/kprobes are absent, the bulk endpoint has a single claimer, and
+  `/proc/display/testcmd` is a one-shot debug path. Options and risk (air-unit
+  recording, external USB 3 analyzer, active claim, writeback mask) are listed.
+- **SELinux runtime audit** (`docs/SELINUX-TOGGLE.md`): `setenforce` is denied
+  in `dji_services`, `su`, and the non-root `shell` domain (reached with
+  `service.adb.root 0` + a USB rebind from `dji_services`). `runcon`/`run-as`
+  are unavailable/denied. `/dev/mem` reads of System RAM return `EPERM` for
+  every process name (custom `devmem limit`), `/dev/fmem` is read-only, and
+  `/proc/kcore`/`/dev/kmem`/ptrace are absent or denied. `selinux_state` was
+  located read-only at phys `0x01780708` (enforcing byte `0x01780709`); the G3
+  tool writes that structure via `/dev/mem`, which N3 blocks.
+- **SDK** (`sdk/examples/clean_tap/`): C5 interface/endpoint, display-plane and
+  decoder constants plus the no-tap limits; reference only, not a capture API.
+- ADB note: switching `service.adb.root` to `0` without a USB rebind drops the
+  gadget; recovery is a power cycle. Stock USB is restored in every script.
+
 ## 1.6.0 — original recording + bitrate control (2026-12-04)
 
 - Goggles Stream: **Record original** saves the raw device H.264 to

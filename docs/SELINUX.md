@@ -4,6 +4,9 @@ Scope: static, 0900 rootfs (`firmware/ota/system.img`, `firmware/ota/vendor.img`
 Policy: `/etc/selinux/plat_sepolicy.cil` (system) + `vendor_sepolicy.cil` (vendor).
 No device writes.
 
+Runtime companion: [`SELINUX-TOGGLE.md`](SELINUX-TOGGLE.md) records the live
+`setenforce` attempts in every reachable domain and the kernel-memory limits.
+
 This pass corrects an earlier note that said `dji_amt` / `dji_services` have
 "no shell_exec allow".  The literal token `shell_exec` is not in those rules,
 but the rules use the attribute `base_typeattr_350`, which **is** every

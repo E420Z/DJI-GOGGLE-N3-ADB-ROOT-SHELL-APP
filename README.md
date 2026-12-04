@@ -74,7 +74,13 @@ irreversible.
 - **Goggles → PC:** 1920×1080 H.264 from a **second vc8000e** fed by the LCDC
   writeback. A 60 Mbps target replaces the vendor pipe's
   **10 Mbps** cap; measured **57.9 Mbps** with a DJI O4 live feed. The PC
-  normalizes to CFR 60 fps (NVENC, copy fallback).
+  normalizes to CFR 60 fps (NVENC, copy fallback). The writeback is composited,
+  so the OSD is included; the clean H.265 exists only on the internal C5 USB
+  link, which has no passive userspace tap on this firmware — see
+  [`docs/RAW-VIDEO-TAP.md`](docs/RAW-VIDEO-TAP.md).
+- **SELinux stays enforcing:** no reachable runtime domain (`dji_services`,
+  `su`, non-root `shell`) can `setenforce`; kernel-memory writes are blocked. See
+  [`docs/SELINUX-TOGGLE.md`](docs/SELINUX-TOGGLE.md).
 - **PC → goggles:** 1080p60 H.264/H.265 through the **hardware `vc8000d`
   decoder tunnel** into `extra_blending`; see
   [`docs/PC-TO-GOGGLES.md`](docs/PC-TO-GOGGLES.md).
