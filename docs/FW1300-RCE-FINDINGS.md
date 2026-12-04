@@ -191,3 +191,75 @@ with DJI Assistant 2 fully closed, got a working root shell on
 firmware 1300.** That is the fix to lead with; the `d6`/table-shift
 investigation above was valuable diagnostic work but turned out not to
 be the actual blocker.
+
+## 7. `enable_adb()` / `push_file()`: debugging gotchas to not repeat
+
+After root worked, the next step ("Enable ADB") still failed with
+`[WinError 10061] ECONNREFUSED` on `push_file()`'s file transfer. Most
+of the time spent chasing this went into two self-inflicted dead ends
+in the *manual diagnostic commands*, not in the app code. Recording
+them here so a future session does not repeat the same detour.
+
+**Gotcha 1 - backgrounding a process without redirecting its stdin
+hangs an interactive root-shell session.** `app/exploit/root_shell.py`
+gives an interactive, non-tty shell over the same TCP socket used for
+every typed command and its output. Typing something like:
+
+```
+setsid /system/xbin/busybox nc -ll -p 9011 -e /system/bin/sh &
+```
+
+(no `</dev/null`) appears to background correctly (the shell returns),
+but the new `nc` process inherits fd 0/1/2 - the *same* socket the
+interactive session is reading/writing on. Every later typed command
+then silently goes nowhere (no hang at the OS level, just input/output
+racing between two processes sharing one fd). This was mistaken for a
+device-level hang across several retries (with/without `setsid`,
+with/without `-e`, with/without `(...)` grouping - none of that
+mattered). A control test proved plain `&` backgrounding itself is
+fine (`sleep 30 &; echo after` returns immediately). The fix for any
+manual test over `root_shell.py` is the same full redirection
+`push_file()`'s actual code already uses:
+`</dev/null >file 2>/dev/null &`. With that, backgrounding returns
+immediately and the session stays responsive - confirmed on-device.
+
+**Gotcha 2 - `echo started` after `(cmd &)` only proves the shell
+accepted the backgrounding syntax, not that the backgrounded process
+actually bound its port yet.** `push_file()` runs the nc-receiver start
+command through `run_root()`, which opens a *new* TCP connection per
+call, sends the command, waits for a marker, then closes that
+connection (`app/n3ctl.py` `run_root()`, ~L524-553) - the receiver
+itself is protected from that connection closing by `setsid`, so that
+part is fine. But the shell's `echo started` runs right after
+`(setsid busybox nc -l -p PORT ... &)`, before `nc` has necessarily
+called `bind()`/`listen()`. `push_file()` then only waits a fixed
+`time.sleep(0.6)` before connecting. If `nc` has not bound yet, or if a
+stale listener from an earlier failed attempt is already holding that
+port (its own stderr is sent to `/dev/null`, so any `nc` bind failure
+is silent), `echo started` still prints and gives no signal either way.
+
+**How to actually tell which is happening, instead of guessing:**
+run the exact command `push_file()` sends, then independently check
+with `netstat -tlnp | grep <port>` on the device over the same
+interactive root shell:
+
+```
+setsid /system/xbin/busybox nc -l -p 9010 > /data/local/tmp/push_test.bin 2>/dev/null </dev/null &
+echo started
+netstat -tlnp 2>/dev/null | grep 9010
+```
+
+If `netstat` shows `LISTEN` on that port, the receiver is up and a
+Python-side `ECONNREFUSED` has to be something else (wrong port/host,
+a stale process from a previous run still holding the file open, or
+the PC-side app still running the pre-fix code - Python does not
+reload an edited module in an already-running process, so any app-code
+fix needs a full restart of the app, not just retrying the button).
+If `netstat` shows nothing, the receiver never bound and the fixed
+`0.6s` wait (or a stuck/missing binary) is the next thing to check -
+not a network or firmware-level cause.
+
+**Status:** this section records the debugging method, not a
+confirmed root cause for the `ECONNREFUSED` yet. The `netstat` test
+above is the next concrete step before any further code change to
+`push_file()`/`enable_adb()`.
