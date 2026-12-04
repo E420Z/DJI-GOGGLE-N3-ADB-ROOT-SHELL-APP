@@ -8,6 +8,17 @@ and running as Administrator, the root shell bound successfully —
 see section 6. The sections below were written before that success and
 are kept for the record; read section 6 for the current conclusion.**
 
+**Firmware note:** sections 1-6 were captured while the device was on
+**01.00.1300**, per the owner's own report at the time. The device was
+then **downgraded to 01.00.0900** (the firmware the upstream tool was
+actually built and tested against) before the debugging in section 7.
+Section 7's `enable_adb()`/`push_file()` issue therefore reproduces on
+**0900 itself** - the firmware this tool's exploit path was written
+for - not only on the untested 1300. That makes it a bug in the tool
+independent of the 1300 investigation above, not a firmware-version
+mystery. Sections 1-6 stay as a record of what was observed on 1300;
+do not read section 7's failure as more evidence about 1300 specifically.
+
 ## Summary
 
 On firmware **01.00.1300**, the `dji_blackbox` log-export handler at
