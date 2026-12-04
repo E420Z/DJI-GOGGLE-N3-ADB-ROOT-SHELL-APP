@@ -16,9 +16,11 @@ shell, ADB, a modern control deck, theme and background patches, a native
 in-goggles **E420Z** panel, **1080p60 goggles → PC video out**, a live USB
 debug preview, and an in-goggles app SDK.
 
-Built and tested against firmware **0900** only. Other firmware builds are
-untested: the root payload, menu/vtable addresses, USB composition,
-`dji_glasses` internals and the vendor OMX components are build-specific.
+Built and tested against firmware **0900**. Firmware **1300** is
+**experimental** (one reported success after Administrator + closing DJI
+Assistant 2); other builds are untested. The root payload, menu/vtable
+addresses, USB composition, `dji_glasses` internals and vendor OMX components
+are build-specific. See [`docs/FIRMWARE.md`](docs/FIRMWARE.md).
 
 > [!WARNING]
 > **Never write to `/system`.** The goggles run dm-verity mode 2
@@ -28,9 +30,9 @@ untested: the root payload, menu/vtable addresses, USB composition,
 > Read [`docs/SAFETY.md`](docs/SAFETY.md) first.
 
 > [!IMPORTANT]
-> **Experimental software.** The E420Z menu row/panel, PC Stream, Goggles Stream
-> and all display/input hooks are experimental and can leave the UI in a bad
-> state. **Connection → Recover stock UI** (or a power cycle) always restores
+> **Experimental software.** The E420Z menu row/panel, PC → Goggles, Goggles
+> Stream and all display/input hooks are experimental and can leave the UI in a
+> bad state. **Connection → Recover stock UI** (or a power cycle) always restores
 > stock, because nothing is installed in the boot chain.
 
 > [!NOTE]
@@ -59,10 +61,10 @@ irreversible.
 
 | Page | What it does |
 |---|---|
-| **Connection** | Live USB / root shell / ADB state, **Find N3** (USB VID/PID → RNDIS adapter → port 4444), first-run checklist, ADB enable, UI restart and stock-UI recovery. |
+| **Connection** | Live USB / root shell / ADB state, **Find N3** (USB VID/PID → RNDIS adapter → port 4444), first-run environment check (firmware, Administrator, DJI Assistant 2), ADB enable, UI restart and stock-UI recovery. |
 | **E420Z** | Goggles-side live preview (160×90 … 1920×1080), full-resolution screenshots, GIF recording and quick theme/menu actions. |
-| **PC Stream** | Sends this desktop **into** the goggles over USB (JPEG injection). ~12 fps at 1280×720, ~5 fps at 1080p; frames drop to the newest to keep latency low. |
-| **Goggles Stream** | The opposite direction: the goggles' LCDC writeback re-encoded by a **second vc8000e** at a 60 Mbps target and normalized to 60 fps on the PC. Telemetry rail and fullscreen. |
+| **PC → Goggles** | Sends this desktop **into** the goggles through the **`vc8000d` hardware decoder tunnel** into `extra_blending`, at 1080p60 H.264/H.265. No JPEG frame-injection path. |
+| **Goggles Stream** | The opposite direction: the goggles' LCDC writeback re-encoded by a **second vc8000e** at a 60 Mbps target and normalized to 60 fps on the PC. The goggles' **internal recorder/background encoder must be off** for 60 Mbps; otherwise Start fails safely with a clear message. Telemetry rail and fullscreen. |
 | **Sparrow2** | Read-only radio research: firmware inventory, shipped console/test tools, and the documented limits. No transmit, no IQ. |
 | **Root Shell** | Embedded uid 0 console in `dji_services`, with `/system` writes blocked. |
 | **Mods & UI** | Install/remove `/vendor` mods, themes, custom background, menu apps, and full revert. |
@@ -72,11 +74,13 @@ irreversible.
 **Highlights**
 
 - **Goggles → PC:** 1920×1080 H.264 from a **second vc8000e** fed by the LCDC
-  writeback. A 60 Mbps target replaces the vendor pipe's
-  **10 Mbps** cap; measured **57.9 Mbps** with a DJI O4 live feed. The PC
-  normalizes to CFR 60 fps (NVENC, copy fallback). The writeback is composited,
-  so the OSD is included; the clean H.265 exists only on the internal C5 USB
-  link, which has no passive userspace tap on this firmware — see
+  writeback. A 60 Mbps target replaces the vendor pipe's **10 Mbps** cap;
+  measured **57.9 Mbps** with a DJI O4 live feed. The PC normalizes to CFR 60 fps
+  (NVENC, copy fallback). The goggles' **internal recorder/background encoder**
+  owns the vc8000e, so Goggles Stream preflights it and refuses 60 Mbps until
+  recording/instant replay is off. The writeback is composited, so the OSD is
+  included; clean H.265 exists only on the internal C5 USB link, which has no
+  passive userspace tap on this firmware — see
   [`docs/RAW-VIDEO-TAP.md`](docs/RAW-VIDEO-TAP.md).
 - **SELinux stays enforcing:** no reachable runtime domain (`dji_services`,
   `su`, non-root `shell`) can `setenforce`; kernel-memory writes are blocked. See
@@ -87,8 +91,10 @@ irreversible.
 - **Find N3:** matches the goggles by `USB\VID_2CA3` and reads the IP/neighbours
   of **its** RNDIS adapter. It never falls back to Wi-Fi or a home LAN, and it
   says whether the failure is “no USB”, “no RNDIS” or “RNDIS up, no shell”.
-- **Native E420Z panel:** a real row in the stock sidebar, no stock row replaced,
-  runtime `/vendor` mod only.
+- **First-run safety check:** firmware support (`dji.prop.external_version`),
+  Windows elevation and DJI Assistant 2 detection, with **Relaunch as
+  administrator** and **Close DJI Assistant 2**; see
+  [`docs/FIRMWARE.md`](docs/FIRMWARE.md).
 - **In-goggles SDK:** build freestanding `.so` apps with the natartos-style
   loader contract ([`sdk/`](sdk/)).
 
@@ -132,21 +138,6 @@ Device-wide root covers non-verity paths; `/system` stays read-only. See
 </tr>
 </table>
 
-### Native E420Z panel
-
-<table>
-<tr>
-<td align="center" width="33%"><a href="docs/screenshots/e420z_sidebar.png"><img src="docs/screenshots/thumbs/e420z_sidebar.jpg" width="360" alt="E420Z row in the stock sidebar"></a><br><sub><b>Sidebar</b> — native E420Z row</sub></td>
-<td align="center" width="33%"><a href="docs/screenshots/e420z_panel.png"><img src="docs/screenshots/thumbs/e420z_panel.jpg" width="360" alt="E420Z panel"></a><br><sub><b>Panel</b> — stock-styled content area</sub></td>
-<td align="center" width="33%"><a href="docs/screenshots/e420z_panel_list.png"><img src="docs/screenshots/thumbs/e420z_panel_list.jpg" width="360" alt="Panel list"></a><br><sub><b>List</b> — BAND SCAN selected</sub></td>
-</tr>
-<tr>
-<td align="center" width="33%"><a href="docs/screenshots/e420z_status.png"><img src="docs/screenshots/thumbs/e420z_status.jpg" width="360" alt="E420Z status page"></a><br><sub><b>STATUS</b> — read-only detail</sub></td>
-<td align="center" width="33%"><a href="docs/screenshots/e420z_band_scan.png"><img src="docs/screenshots/thumbs/e420z_band_scan.jpg" width="360" alt="E420Z band scan page"></a><br><sub><b>BAND SCAN</b> — simulated, read-only</sub></td>
-<td align="center" width="33%"></td>
-</tr>
-</table>
-
 ### Legacy fallback
 
 <p align="center">
@@ -169,10 +160,13 @@ More captures and reproduction notes:
 
 ### Hardware
 
-- **DJI Goggles N3**, firmware **0900** (the only version tested).
+- **DJI Goggles N3**, firmware **0900** (supported/tested). Firmware **1300** is
+  experimental; other builds are untested — see
+  [`docs/FIRMWARE.md`](docs/FIRMWARE.md).
 - A USB-C **data** cable — charge-only cables will not enumerate.
-- Optional: the O4 air unit / aircraft powered on for a live camera link. The UI,
-  root shell, PC Stream and Goggles Stream all work without one.
+- Optional: O4 air unit / aircraft for a live camera link. The UI, root shell,
+  PC → Goggles and Goggles Stream work without one; Goggles Stream's **60 Mbps**
+  mode also needs the goggles' internal recorder/instant replay to be off.
 
 > **Before Start root:** close **DJI Assistant 2** completely (window, tray and
 > background service — it can hold USB interface 4) and run N3 ROOT **as
@@ -191,7 +185,7 @@ More captures and reproduction notes:
 - **libusb0 driver** bound to the goggles' blackbox interface (Zadig →
   WinUSB/libusb0). This is the root-shell transport.
 - **Android platform-tools** (`adb.exe`) in `PATH` or `C:\platform-tools` for
-  ADB, live preview, screenshots, file pulls and PC Stream.
+  ADB, live preview, screenshots, file pulls and PC → Goggles.
 - **ffmpeg** in `PATH`, `tools\ffmpeg.exe`, or via `FFMPEG=...` for the
   **Goggles Stream** page.
 
@@ -203,8 +197,8 @@ More captures and reproduction notes:
 | Root shell | libusb0 driver on the goggles |
 | ADB / files / logs | `adb.exe` from platform-tools |
 | E420Z live preview + screenshots | ADB, plus the `n3live` mod from Mods & UI |
-| PC Stream (desktop → goggles) | ADB **and** the root shell, plus the **Frame injection (PC stream)** mod |
-| Goggles Stream (goggles → PC) | the root shell, the **60 Mbps stream** mod, and **ffmpeg** on the PC |
+| PC → Goggles (desktop → goggles) | ADB **and** the root shell, plus the **hardware decoder-tunnel** mod (`n3h264live`) |
+| Goggles Stream (goggles → PC) | the root shell, the **60 Mbps stream** mod, **ffmpeg** on the PC, and the goggles' internal recorder/instant replay **off** for 60 Mbps |
 | Themes / custom background | a local copy of the stock `libew_gls_stock.so` (DJI binary, not in this repo) |
 | E420Z stock row / panel | install the menu mods from Mods & UI |
 
@@ -217,7 +211,7 @@ ADB-based backup/recovery CLI is in [`linux/`](linux/).
 ## Install and run
 
 ```powershell
-git clone <your-repo-url> N3-ROOT
+git clone https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP.git N3-ROOT
 cd N3-ROOT
 py -3.12 -m pip install -r requirements.txt
 powershell -ExecutionPolicy Bypass -File run.ps1
@@ -234,11 +228,15 @@ py -3.12 app\main.py      # classic Tk app (fallback)
 ### First run
 
 1. Connect the goggles by USB and power them on.
-2. **Connection → Start root** — the RNDIS address is discovered automatically;
-   `N3_HOST` overrides the scan if needed.
-3. **Enable ADB** for live preview, screenshots, PC Stream and file pulls.
+2. **Connection → Environment check** then **Start root** — close **DJI
+   Assistant 2** completely and run N3 ROOT **as Administrator**; the app shows
+   firmware, elevation and any Assistant 2 process. The RNDIS address is
+   discovered automatically; `N3_HOST` overrides the scan if needed.
+3. **Enable ADB** for live preview, screenshots, PC → Goggles and file pulls.
 4. **E420Z → Start live** for the UI preview.
 5. **Goggles Stream → Start stream** to view the goggles' encoder on the PC.
+   For 60 Mbps, turn off the goggles' internal recording/instant replay first;
+   otherwise the app refuses safely with a clear message.
 6. **Mods & UI** for themes, background and the native menu row.
 
 ### Recover from a black screen
@@ -265,6 +263,10 @@ renews DHCP if it only has an APIPA address, and can temporarily add
 `192.168.60.1/24` / `192.168.42.1/24` / `192.168.137.1/24` to that adapter to
 find a shell on an unusual lease. Only the DJI adapter is touched; the address
 is removed on Stop root or app exit.
+
+Run N3 ROOT **as Administrator** and close **DJI Assistant 2** completely
+(window, tray and background service). The app's **Environment check** covers
+both, and the first-run check explains the fix before the payload is sent.
 
 Detailed write-ups and evidence:
 
@@ -298,10 +300,11 @@ SDK documentation: [`sdk/README.md`](sdk/README.md),
 |---|---|
 | Control deck, live preview, screenshots, root/ADB | **Stable** |
 | Themes / background | **Low risk**, reversible |
-| E420Z menu row / panel | **Experimental** |
+| E420Z menu row / panel | **Experimental** (legacy; removal planned) |
 | PC → Goggles (hardware tunnel) | **Experimental** — 1080p60 |
-| Goggles Stream | **Experimental** |
+| Goggles Stream | **Experimental** — 60 Mbps requires the internal recorder off; safe preflight |
 | H.264/H.265 PC → goggles | **Working** (1080p60, both tested) |
+| Firmware 1300 root shell | **Experimental** — one reported success; `body=d6` unresolved |
 | Legacy G3 menu/popen/template mods | **Removed** (unsafe on N3) |
 
 Full table: [`docs/EXPERIMENTAL.md`](docs/EXPERIMENTAL.md).
@@ -333,15 +336,19 @@ build themes; they come from your device/firmware and are not redistributed.
 ## Version and firmware
 
 - **Latest release:** [v1.7.0](https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP/releases/tag/v1.7.0)
-  — 1080p60 **PC → goggles hardware tunnel** + PC display auto-switch.
+  — first-run firmware/Administrator/DJI Assistant 2 checks, robust root start,
+  and the Goggles Stream stale-lock + recorder preflight.
 - **Release notes:** [`docs/RELEASE-v1.7.0.md`](docs/RELEASE-v1.7.0.md)
 - **Changelog:** [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
-- **Tested firmware:** **0900 only**. 1.09 is untested; the root payload and
-  vendor OMX paths are build-specific. Check your version before writing
-  `/vendor`.
+- **Tested firmware:** **0900 supported**; **1300 experimental** (one reported
+  success after Administrator + closing DJI Assistant 2; `body=d6` unresolved);
+  other builds untested. Check `dji.prop.external_version` and
+  [`docs/FIRMWARE.md`](docs/FIRMWARE.md) before writing `/vendor`.
 
-The app's **PC → Goggles** page uses the hardware tunnel from this release. The
-60 Mbps encoder research and vendor display-sink probes remain separate.
+Goggles Stream's 60 Mbps mode uses a second vc8000e and requires the goggles'
+internal recorder/background encoder to be off; otherwise Start fails safely
+with a clear message. The direct-VENC whole-screen path is planned for a later
+release.
 
 ---
 
@@ -374,6 +381,8 @@ to `/vendor`.
   [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`LICENSE`](LICENSE).
 - Thanks to the DJI FPV/open-source community (natartos, toolya, fpv-wtf,
   dji-firmware-tools) for public research and tooling.
+- Thanks to **@savas8008** for the detailed firmware-1300 report, diagnostics
+  and reproduction notes.
 - DJI, Goggles and O4 are trademarks of DJI. This is an independent project,
   not affiliated with or endorsed by DJI.
 - Original app code in this repo is **MIT**-licensed. DJI binaries are **not**
