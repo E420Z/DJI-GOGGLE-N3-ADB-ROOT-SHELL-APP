@@ -591,6 +591,12 @@ if enabled, it is a **crash/RAM dump**, not live IQ.
 `duss_hal_uart_write`. A read-only `help`/newline probe on `ttyS1` is the
 low-risk way to check for a modem console.
 
+Result (2026-12-05): wrote `\r\n` then `help\r` to `/dev/ttyS1` at the stock
+921600 8N1 settings. Both writes returned success, but the SDRUART log showed
+only the normal periodic radio traffic — no prompt, echo or command response.
+`dji_sdrs_agent`, the UI and the radio link stayed healthy. Conclusion:
+`ttyS1` is a **log/telemetry UART**, not a debug CLI; do not keep writing to it.
+
 ### 14.4 Plaintext modem data vs encrypted code
 
 The `SDRH` files (`amt`, `pwr`, `rf_nvram`, `cp_nvram`, `ipc`, `share_info`)
