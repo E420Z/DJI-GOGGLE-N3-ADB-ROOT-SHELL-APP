@@ -539,3 +539,79 @@ TEE/boot-chain exploit (out of scope) or a hardware tap.
    was prepared but **not run**: the earlier §6 factory attempt failed, and the
    correct sysmode/AMT event id is still unknown. Do not brute-force factory
    mode.
+
+---
+
+## 14. Other debug surfaces (2026-12-05, static)
+
+These are software/vendor paths that may yield debug data without touching
+firmware, factory mode or permissive. None is proven to produce IQ.
+
+### 14.1 `MA Channel` is clean H.265, not IQ
+
+C5 interface **3** (`ep 0x84` in / `0x04` out) is the clean **H.265 liveview**
+pre-decode channel used by `dji_wlm`/`dji_media_server` (`wlm_cfg.json`,
+`wl_manager_library` module `0x1c07`, `usbv2` interface 3). It is not an
+IQ/ADC path. Claiming it from usbfs steals the endpoint and freezes liveview
+([`RAW-VIDEO-TAP.md`](RAW-VIDEO-TAP.md)).
+
+### 14.2 Vendor WLM liveview test (`006E`)
+
+`/system/etc/wlm_cfg.json` → `test.liveview` contains the vendor test pair:
+
+```
+start:  dji_mb_ctrl -S test -R diag -g 14 -t 4 -s 0x09 -c 0x55 006E0001
+        stop dji_media_server
+finish: start dji_media_server
+        dji_mb_ctrl -S test -R diag -g 14 -t 4 -s 0x09 -c 0x55 006E0000
+```
+
+`-g 14 -t 4` is host `0x0e04` (`dji_sdrs_agent`); payload `006E0001` is a
+vendor liveview-test enable, not the `0064` console. It expects
+`dji_media_server` stopped, which means a display interruption until the
+finish command. **Not run.** A bounded test is possible: stop media_server,
+send `006E0001`, capture the test/log channel, then `006E0000` and start
+media_server; reboot is the fallback.
+
+### 14.3 SDR agent dump/UART surface
+
+`dji_sdrs_agent` contains `sdrs_dump_channel_*`, `dump_v0/v1`,
+`dump_store`, and UART read/write helpers. The production config has:
+
+- `uart_log_in` **status 1**, `/dev/ttyS1` 921600 (read-only log)
+- `modem_da_log` **status 1** (DA log)
+- `sdr_dump`, `dump_store`, `ap/cp/l1c/dsp_crash_store` **status 0**
+
+`dji_bb_dls.json` enables the *blackbox collectors* for the crash stores, but
+`dji_sdrs_agent` still reads `/system/etc/dji.json`; there is no proven
+runtime switch to enable `sdr_dump` without a `/system` config change. Even
+if enabled, it is a **crash/RAM dump**, not live IQ.
+
+`uart_log_in` is active but read-only in config; the binary has
+`duss_hal_uart_write`. A read-only `help`/newline probe on `ttyS1` is the
+low-risk way to check for a modem console.
+
+### 14.4 Plaintext modem data vs encrypted code
+
+The `SDRH` files (`amt`, `pwr`, `rf_nvram`, `cp_nvram`, `ipc`, `share_info`)
+are plaintext calibration/power/load tables (low entropy), not demod code.
+The code images (`ap`, `cp`, `dsp`, `l1c`, `scp`) are `IM*H` high-entropy
+(encrypted/signed); no analog/IQ strings are exposed.
+
+### 14.5 The controller chip
+
+`test_cpld_i2c.sh` reads CPLD version registers at I2C bus 1 address `0x41`
+(`0xae`-`0xb1`); `test_cpld_spi.sh` uses `pg_tool -p`. `dji_sdrs_agent` also
+drives `reset_pin`, `sys_power_pin` and `fem_power_pin`. This is power/reset/
+FEM control, not a signal processor or IQ source. The radio dies are the
+`P1`/`S1` pair (`IE1000` packages, `ACG2430B` FEM); no JTAG/debug interface is
+documented.
+
+### 14.6 Safe next tests (when charged)
+
+1. Read-only UART console probe: `ttyS1` 921600, send `\r\n`/`help` only,
+   capture `SDRUART-*`; stop on any reset/error.
+2. Bounded vendor `006E` test with media_server stopped, then finish/restart;
+   no flight, reboot fallback.
+3. Do **not** enable `sdr_dump`/crash stores, factory mode, OTP, firmware or
+   permissive for these tests.
