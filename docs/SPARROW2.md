@@ -621,3 +621,94 @@ documented.
    no flight, reboot fallback.
 3. Do **not** enable `sdr_dump`/crash stores, factory mode, OTP, firmware or
    permissive for these tests.
+
+---
+
+## 15. `00/89` shell: trusted-source pivot (2026-12-05, live)
+
+The unauthenticated `00/89` DUSS shell is registered on **every** DUSS
+client, not only AMT. Its `msg_send` uses the host of the client that ran the
+shell as the source, so the shell is a **source-spoofing primitive**.
+
+### 15.1 Host map (live `duss_shell dump` + `dji.json`)
+
+| service | client | host |
+|---|---|---|
+| `glass_service` | `gls_sdr` | `0x1c00` |
+| `system_service` | `system` | `0x1c01` |
+| `amt_service` | `AMT` | `0x1c02` |
+| `media_service` | `media_server` | `0x1c07` |
+| `sdrs_agent_service` | `sdrs_agent` | `0x0e04` |
+| `wl_manager_service` | `wl_manager` | `0x0e07` |
+| `test` | `diag` | `0x1e07` |
+
+AMT's route table has 13 targets (`00`, `20`, `60`, `1c0`, `1c1`, `1c4`,
+`a0`, `a1`, `1e0`, `d4`, `d5`, `e2`, `1e7`).  `e2` decodes to `vt_gnd`
+index 2 = **`0x0e02`**, not the console `0x0e00` or sdrs agent `0x0e04`.
+`gls_sdr` has 64 targets including `e0`-`e4`/`e7`; `media_server` has only
+`e0`.
+
+### 15.2 Source spoof works
+
+Send `00/89` to the `gls_sdr` host:
+
+```
+dji_mb_ctrl -S test -R diag -g 28 -t 0 -s 0 -c 0x89 \
+  <hex("msg_send host_id=0x0e00 ...")>
+```
+
+The shell replies `00 00 "msg send uses host:0x1c00 start!"`, and logcat
+shows `SHELL_MSG_SEND ... from machine=0x0900 host=0x1c00 ... host=0x0e00`.
+The source is the trusted `gls_sdr` host.
+
+### 15.3 `msg_send` drops the first `data=` byte
+
+`SHELL_MSG_SEND: ... 9 0064001868656c700d` shows the parser strips the first
+byte of `data=`.  Prefix `00` to compensate
+(`data=000064001868656c700d` → sends `0064001868656c700d`).  The standalone
+`duss_shell` has the same behaviour.
+
+### 15.4 Console is still factory-gated
+
+With the correct payload and a trusted source, the console frame still
+fails:
+
+```
+message=0x00090055 attr=0x00001040
+from machine=0x0900 host=0x1c00 to machine=0x0000 host=0x0e00
+EVENT_SEND-WAIT_LIST Timeout to wait ack
+SHELL_MSG_SEND: msg_send to e00 result -1002
+```
+
+At the same time the normal link messages (`0x6002f`, `0x90043`) are
+answered by `0x0e00` (`utilSendEventSync ... resp_len 2`).  So this is not an
+ACL/routing failure: the radio's `cmd_set 9 / cmd_id 0x55` console handler is
+not enabled in production.  It is a factory/test command.
+
+The standalone `duss_shell` default identity is `0x1c01`; it also times out on
+`0x90055`.  Service/role config files for `media_server`/`gls_sdr` do not
+load (`load fail, using default`); the built-in host is `0x1c01`.
+
+### 15.5 Verdict
+
+The `00/89` bug is a genuine unauthenticated DUSS shell and trusted-source
+`msg_send` primitive, but:
+
+- it cannot add a route to `0x0e00`/`0x0e04` (AMT has only `0x0e02`);
+- even from `0x1c00`, the radio console command times out in production;
+- `dji_amt`/`dji_glasses` stdout is `/dev/null`, and SELinux blocks ptrace
+  from `dji_services` into those domains, so `resp_msg` is not observable
+  without a service restart;
+- the normal link traffic proves the radio is healthy; the console is gated.
+
+No IQ/analog demod was exposed.  Remaining routes are still a hardware RF
+tap + external SDR/demod, or an eligible Visor device/plugin.  Do not enable
+factory mode, `sdr_dump`, OTP, firmware or permissive for this.
+
+### 15.6 Test artifacts (cleaned)
+
+- `/data/dji/duss_shell.conf`, `/data/dji/amt/mb_ctrl_resp`: absent.
+- `00/89 capture` instances: removed (`has 0 instance`).
+- `00/89 log --debug`: disabled.
+- `dji_amt`, `dji_sys`, `dji_glasses`, `dji_media_server`,
+  `dji_sdrs_agent`: running; UI and radio link normal.
