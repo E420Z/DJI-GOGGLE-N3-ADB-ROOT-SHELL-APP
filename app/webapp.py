@@ -779,8 +779,10 @@ def main() -> int:
         print("missing UI:", index)
         return 1
     selftest = "--selftest" in sys.argv
+    # N3_LANG=zh 时套一层中文文案（app/web/zh.js），英文原版行为不变。
+    zh = os.environ.get("N3_LANG", "").strip().lower().startswith("zh")
     window = webview.create_window(
-        "N3 ROOT — DJI Goggles N3",
+        "N3 ROOT — DJI 眼镜 N3" if zh else "N3 ROOT — DJI Goggles N3",
         url=index,
         js_api=api,
         width=1360,
@@ -790,6 +792,15 @@ def main() -> int:
         text_select=True,
     )
     try:
+        if zh:
+            def _apply_zh() -> None:
+                try:
+                    window.evaluate_js(
+                        "document.documentElement.dataset.lang='zh';"
+                        "if(window.n3zh){window.n3zh.apply();}")
+                except Exception:  # noqa: BLE001
+                    pass
+            threading.Timer(1.5, _apply_zh).start()
         webview.start(_selftest if selftest else None, window,
                       http_server=True, debug="--debug" in sys.argv,
                       private_mode=not selftest)
