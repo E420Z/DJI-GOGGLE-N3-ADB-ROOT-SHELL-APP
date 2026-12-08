@@ -38,7 +38,12 @@ lsusb | grep -i 2ca3                      # confirm the kernel sees them
 # 2. Network to the goggles — PC side, do this before spawning
 #    The RNDIS iface name is NOT stable: it is derived from a random MAC that
 #    the goggles re-mint on every replug, so grab it live, never hard-code it.
-export iface=$(ip -br link | awk '$1 ~ /^enx/ {print $1; exit}')  # (usb0 on some systems)
+#    Don't match on the name pattern (enx…/usb0 varies by driver/system) —
+#    walk from the USB device lsusb found (vendor 2ca3) to its net child instead:
+export iface=$(for n in /sys/class/net/*; do
+  p=$(udevadm info -q path -p "$n" 2>/dev/null) || continue
+  udevadm info -a -p "$p" 2>/dev/null | grep -q 'ATTRS{idVendor}=="2ca3"' && basename "$n"
+done | head -1)
 sudo ip link set "$iface" up
 sudo ip addr add 192.168.60.3/24 dev "$iface"
 ping -c3 192.168.60.2                     # goggles must answer
@@ -143,9 +148,17 @@ in** — the stock USB composition already includes RNDIS
 > re-mint a **random locally-administered MAC on every replug** — so the
 > `enx…` name changes each time and any address you added before is now
 > orphaned on a dead interface. **Grab the name live, every session:**
+>
+> Don't match on the name pattern either — `enx…`/`usb0` is just the common
+> case, and other drivers/models can name it something else entirely. Instead,
+> walk from the USB device `lsusb` found (vendor `2ca3`) to whichever net
+> interface sysfs/udev says hangs off it:
 
 ```sh
-export iface=$(ip -br link | awk '$1 ~ /^enx/ {print $1; exit}')  # (usb0 on some systems)
+export iface=$(for n in /sys/class/net/*; do
+  p=$(udevadm info -q path -p "$n" 2>/dev/null) || continue
+  udevadm info -a -p "$p" 2>/dev/null | grep -q 'ATTRS{idVendor}=="2ca3"' && basename "$n"
+done | head -1)
 sudo ip link set "$iface" up
 sudo ip addr add 192.168.60.3/24 dev "$iface"   # anything except .1/.2
 ping -c3 192.168.60.2                          # the goggles answer here
@@ -154,7 +167,7 @@ ping -c3 192.168.60.2                          # the goggles answer here
 **If `ping` fails**, check which layer broke before blaming the exploit:
 
 - `ip -br addr | grep 192.168.60` is **empty** → the address was orphaned by
-  a replug/rename. Re-run the three lines above against the *current* `$iface`.
+  a replug/rename. Re-run the block above to re-derive the *current* `$iface`.
 - `ping` works but you are not sure the shell is up → use the oracle below.
 
 **(The Windows app falls back to the same static scheme when DHCP fails —
@@ -286,16 +299,49 @@ everything to stock.
 
 ---
 
-## 3. Backup / recovery — `n3backup.py` (unchanged)
+## 3. Switch to ADB — `n3adb.py`
+
+Deploys `app/tools/usb_adb.sh` to the goggles over the root shell and runs
+it, which flips the USB gadget composition to add `adb` alongside
+RNDIS/mass_storage/bulk/acm — the same thing the Windows app does before
+any ADB-based step (e.g. `n3backup.py` below). Everything goes over the
+existing root shell TCP connection (`192.168.60.2:4444`); no separate USB
+transfer.
+
+```sh
+# 1. goggles rooted + RNDIS up (section 1)
+
+# --arm is required: this has a real side effect on the device (the USB
+# link drops and re-enumerates while the composition switches). Without
+# it, n3adb.py explains this and exits without touching the goggles.
+python3 n3adb.py --arm
+```
+
+What it does, in order: connects to the root shell, confirms it with `id`,
+`mkdir -p`s the destination directory, writes `usb_adb.sh` via a quoted
+heredoc (`cat > file <<'DELIM'` — keeps the connection alive, unlike a raw
+`cat > file` + stdin-EOF, which would kill the shell session), confirms the
+write with `ls -l`, `chmod 755`s it, launches it detached with
+`setsid sh ... &`, closes the root-shell connection, waits 7s for the USB
+gadget to reinitialize, then runs `adb devices` on the host to confirm it
+switched.
+
+> **If it hangs or fails to connect** at step 1 (connecting to
+> `192.168.60.2:4444`), the most likely cause is the RNDIS interface being
+> down or orphaned again (see "The interface name is not stable" in
+> section 1) — re-run the `ip link set "$iface" up` / `ip addr add` block
+> against the *current* `$iface` and retry `n3adb.py --arm`, rather than
+> assuming the root shell itself died.
+
+---
+
+## 4. Backup / recovery — `n3backup.py` (unchanged)
 
 Works over **ADB** (`adb` runs natively on Linux — install platform-tools).
 The Windows app exposes ADB by switching the goggles' USB composition via
-`app/tools/usb_adb.sh`, run through the root shell; the same works from a
-Linux root shell: get that script to `/data/local/tmp/usb_adb.sh`, then
-`chmod 755` and `setsid sh /data/local/tmp/usb_adb.sh &` — the link drops
-while the goggles re-enumerate, and `adb devices` should show them ~10 s
-later. *(Untested from Linux; the video pipeline in section 2 does not need
-ADB.)*
+`app/tools/usb_adb.sh`, run through the root shell; `n3adb.py` (section 3)
+automates exactly that from Linux. *(Untested from Linux; the video
+pipeline in section 2 does not need ADB.)*
 
 ```sh
 python3 n3backup.py info
@@ -325,5 +371,6 @@ No `/system`, verity, OTP/RPMB, or bootloader operations are performed.
 | `n3duml.py` | Linux root trigger (pyusb DUML exploit) |
 | `n3live.py` | Linux receiver deployer/arm (PC→goggles video, device side) |
 | `n3send.py` | Linux PC→goggles video sender (NVENC/x264) |
+| `n3adb.py` | Switches the USB gadget to the adb composition (root shell → `usb_adb.sh`) |
 | `n3backup.py` | ADB backup/recovery CLI |
 | `crc_tables.py` | DJI DUML CRC tables (used by `n3duml.py`) |
