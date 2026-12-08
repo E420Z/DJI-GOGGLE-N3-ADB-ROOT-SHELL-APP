@@ -14,6 +14,10 @@ import os
 import sys
 
 DEFAULT_DLLS = [
+    # Installed by the BULK_DRIVER / DJI_BULK INF (device service: libusb0_device).
+    r'C:\Windows\System32\libusb0_device.dll',
+    r'D:\其他应用\DJI Assistant 2 (Consumer Drones Series)'
+    r'\Drivers\Drivers_Win10\BULK_DRIVER\bulk_amd64\libusb0_device.dll',
     r'C:\Program Files (x86)\DJI Product\DJI Assistant 2 (Consumer Drones Series)'
     r'\Drivers\Drivers_Win10\BULK_DRIVER\bulk_amd64\libusb0_device.dll',
     r'C:\Program Files (x86)\DJI Product\DJI Assistant 2 (Consumer Drones Series)'
