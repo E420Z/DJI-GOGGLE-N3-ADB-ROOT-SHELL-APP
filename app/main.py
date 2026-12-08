@@ -22,6 +22,8 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
+import winhide  # noqa: E402,F401  - 子进程不再闪黑框（必须在其它模块之前）
+
 import n3ctl  # noqa: E402
 import mods as modman  # noqa: E402
 import background  # noqa: E402
