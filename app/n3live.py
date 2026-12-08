@@ -38,7 +38,7 @@ class N3Live:
         self._state = "idle"
         self._message = "Idle."
         self._settings = {"codec": "h264", "bitrate": 30_000_000,
-                          "cursor": True, "auto_display": True,
+                          "cursor": True, "auto_display": False,
                           "size": "1920x1080", "fps": 60}
         self._display_switched = False
 

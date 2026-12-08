@@ -20,6 +20,8 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
+import winhide  # noqa: E402,F401  - 子进程不再闪黑框（必须在其它模块之前）
+
 import webview  # noqa: E402
 
 import n3ctl  # noqa: E402
@@ -812,6 +814,13 @@ def main() -> int:
             pass
         try:
             n3ctl.restore_network()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            # PC -> 眼镜 may have switched the desktop to 1080p; never leave it there.
+            import display_mode as _dm
+            if _dm.saved():
+                _dm.restore()
         except Exception:  # noqa: BLE001
             pass
     return 0
