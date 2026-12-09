@@ -21,6 +21,15 @@
 #include <OMX_Video.h>
 #include <OMX_Index.h>
 
+#define __NR_readlinkat 78
+static inline long sys_readlinkat(int dirfd, const char *path, char *buf, long bufsiz) {
+    register long x0 __asm__("x0") = dirfd; register long x1 __asm__("x1") = (long)path;
+    register long x2 __asm__("x2") = (long)buf; register long x3 __asm__("x3") = bufsiz;
+    register long x8 __asm__("x8") = __NR_readlinkat;
+    __asm__ volatile("svc 0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3), "r"(x8) : "memory");
+    return x0;
+}
+
 typedef void *(*dlsym_fn)(void *, const char *);
 typedef void *(*dlopen_fn)(const char *, int);
 typedef int (*pthread_create_fn)(unsigned long *, const void *, void *(*)(void *), void *);
@@ -289,7 +298,10 @@ static OMX_ERRORTYPE on_fill(OMX_HANDLETYPE h, OMX_PTR a, OMX_BUFFERHEADERTYPE *
         }
         if ((g_frames % 60) == 0) put_stat();
     }
-    if (b->nFlags & OMX_BUFFERFLAG_EOS) g_eos = 1;
+    if (b->nFlags & OMX_BUFFERFLAG_EOS) {
+        if (!g_eos) NTLOG_INT("EOS! len=", (int)b->nFilledLen);
+        g_eos = 1;
+    }
     if (!g_eos) OMX_FillThisBuffer(h, b);
     return OMX_ErrorNone;
 }
@@ -665,6 +677,7 @@ static void sink_push_sub(void) {
 }
 
 static void teardown(void) {
+    NTLOG("teardown: begin");
     g_q_stop = 1;
     g_sink_on = 0;
     { struct timespec_t t = { 0, 50000000 }; sys_nanosleep(&t, 0); }
@@ -674,6 +687,7 @@ static void teardown(void) {
         for (int i = 0; i < 100 && !g_state_ok; i++) {
             struct timespec_t t = { 0, 10000000 }; sys_nanosleep(&t, 0);
         }
+        NTLOG("teardown: tun comp idle done");
     }
     if (g_sink) sink_close();
     if (g_display) { display_stop(); g_display = 0; }
@@ -681,13 +695,19 @@ static void teardown(void) {
         g_state_ok = 0;
         OMX_SendCommand(g_comp, OMX_CommandStateSet, OMX_StateIdle, 0);
         for (int i = 0; i < 100 && !g_state_ok; i++) { struct timespec_t t={0,10000000}; sys_nanosleep(&t,0); }
+        NTLOG("teardown: comp idle done");
         for (int i = 0; i < g_ni; i++) if (g_ib[i]) OMX_FreeBuffer(g_comp, g_in_port, g_ib[i]);
+        NTLOG("teardown: in bufs freed");
         for (int i = 0; i < g_no; i++) if (g_ob[i]) OMX_FreeBuffer(g_comp, g_out_port, g_ob[i]);
+        NTLOG("teardown: out bufs freed");
         if (g_free_handle) g_free_handle(g_comp);
+        NTLOG("teardown: handle freed");
         g_comp = 0;
     }
     if (g_fd >= 0) { sys_close(g_fd); g_fd = -1; }
-    sys_unlink(ARM_PATH);
+    long ur = sys_unlink(ARM_PATH);
+    NTLOG_INT("teardown: unlink=", (int)ur);
+    NTLOG("teardown: done");
 }
 
 static int read_full(int fd, void *buf, int n) {
@@ -1056,12 +1076,24 @@ static void worker(void) {
     NTLOG("listening on 5572");
 
     int cfd = -1;
+    int arm_misses = 0;
     while (!g_eos) {
         cfd = (int)sys_accept(lfd);
         if (cfd >= 0) break;
-        if (sys_faccessat(AT_FDCWD, ARM_PATH, 0) != 0) { sys_close(lfd); teardown(); return; }
+        if (sys_faccessat(AT_FDCWD, ARM_PATH, 0) != 0) {
+            /* 5 s grace: n3live.py re-arms by rm+touching the triggers;
+             * a transient blip must not kill a receiver that is still
+             * starting up. A real stop (rm without touch) still works. */
+            if (++arm_misses >= 100) {
+                NTLOG("accept exit: arm file gone");
+                sys_close(lfd); teardown(); return;
+            }
+        } else {
+            arm_misses = 0;
+        }
         struct timespec_t t = { 0, 50000000 }; sys_nanosleep(&t, 0);
     }
+    if (g_eos) NTLOG("accept exit: EOS seen");
     if (cfd < 0) { sys_close(lfd); teardown(); return; }
     NTLOG("client connected");
     sys_setsockopt(cfd, 6, 1, &one, 4);
@@ -1127,8 +1159,25 @@ static void worker(void) {
     NTLOG("done");
 }
 
+/* The mod is LD_PRELOADed and the UI spawns helper processes that inherit the
+ * environment, so it can load into stray shells. Calling OMX_Init there aborts
+ * on a destroyed DJI mutex (FORTIFY: destroyed mutex). Only the real UI
+ * executable (dji_glasses / dji_glasses_patched) may run the worker. */
+static int is_ui_process(void) {
+    char exe[128];
+    long n = sys_readlinkat(AT_FDCWD, "/proc/self/exe", exe, (long)sizeof(exe) - 1);
+    if (n <= 0) return 0;
+    exe[n] = 0;
+    for (long i = 0; i + 7 <= n; i++) {
+        if (exe[i] == 'g' && exe[i+1] == 'l' && exe[i+2] == 'a' && exe[i+3] == 's' &&
+            exe[i+4] == 's' && exe[i+5] == 'e' && exe[i+6] == 's') return 1;
+    }
+    return 0;
+}
+
 int natartos_mod_init(void *(*loader_dlsym)(void *, const char *)) {
     g_dlsym = (dlsym_fn)loader_dlsym;
+    if (!is_ui_process()) { NTLOG("skip: not UI process"); return 0; }
     pthread_create_fn pc = (pthread_create_fn)g_dlsym(RTLD_DEFAULT, "pthread_create");
     if (!pc) return 1;
     g_pcreate = pc;
