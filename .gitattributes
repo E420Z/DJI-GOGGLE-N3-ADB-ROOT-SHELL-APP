@@ -1,0 +1,4 @@
+# Shell scripts must be LF on disk: the goggles run them with /system/bin/sh,
+# and a CRLF checkout fails with "syntax error: unexpected 'do'" (usb_adb.sh),
+# which silently keeps ADB disabled.
+*.sh text eol=lf

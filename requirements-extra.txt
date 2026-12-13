@@ -1,0 +1,4 @@
+﻿# N3 ROOT 在原 requirements.txt 之外还需要这些（PC -> 眼镜 / 实况 / 串流）
+numpy>=1.26
+av>=12          # PyAV，NVENC 编码；缺了会报 "dxcam/PyAV not installed: No module named 'av'"
+dxcam>=0.0.5    # 桌面抓帧（DXGI Desktop Duplication）

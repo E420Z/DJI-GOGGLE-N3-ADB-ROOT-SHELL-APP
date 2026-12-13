@@ -365,7 +365,8 @@ def dji_assistant_processes(refresh: bool = False) -> list:
         return []
     out, _err = _ps(
         "Get-Process -ErrorAction SilentlyContinue | "
-        "Where-Object { $_.ProcessName -match 'DJI.*Assistant|Assistant.*DJI' } | "
+        "Where-Object { $_.ProcessName -match 'DJI.*Assistant|Assistant.*DJI|"
+        "^DJIBrowser$|^DJIService$|^DJIServiceCore$|^DJIEngine$|^DJIUpgrade$' } | "
         "ForEach-Object { $_.Id.ToString() + '|' + $_.ProcessName }", 10)
     procs = []
     seen = set()
@@ -702,6 +703,18 @@ def start_root(log=_noop) -> bool:
                 hexbody = body.hex() if isinstance(body, (bytes, bytearray)) else repr(body)
                 log("RCE diag (%s init): ack=%02x body=%s"
                     % (label, ack, (hexbody[:48] or "(empty)")))
+        except SystemExit as exc:
+            # n3_file.Duml.open() raises SystemExit("cannot claim iface 4") when
+            # another program owns the vendor interface - in practice DJI
+            # Assistant 2 (DJIBrowser / DJIService / DJIServiceCore). Translate
+            # it instead of letting a SystemExit kill the whole app.
+            if "claim" in str(exc):
+                log("USB vendor interface is busy (%s)." % exc)
+                log("Another program owns interface 4 - usually DJI Assistant 2 "
+                    "(DJIBrowser / DJIService). Close it completely, replug the "
+                    "goggles, then press Start root again.")
+            else:
+                log("RCE send failed (%s init): %s" % (label, exc))
         except Exception as exc:  # noqa: BLE001
             log("RCE send failed (%s init): %s" % (label, exc))
 
