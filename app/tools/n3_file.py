@@ -163,7 +163,9 @@ class Duml:
                       bytes([0x01]) + struct.pack('<H', idx) + b'\x00\x00' + struct.pack('<I', 1000),
                       S + 10 + idx)
         self.drain(500)
-        self.send(0x3c, 0, 0x4a, bytes([0xea, 0x07, 0x0b, 0x0b, 0x16, 0x3b, 0x23]), S + 30)
+        # set date/time: the goggles read it as local time and keep it
+        now = time.localtime()
+        self.send(0x3c, 0, 0x4a, struct.pack('<H5B', *now[:6]), S + 30)
         self.drain(300)
         self.send(0x59, 0, 0xff, b'', S + 31)
         self.drain(300)
